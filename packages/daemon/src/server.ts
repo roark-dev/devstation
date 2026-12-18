@@ -20,16 +20,33 @@ import {
   type ApiError,
   type DevstationConfig,
   type Modules,
+  type Overview,
+  type ReapRun,
   type RouteName,
   type ServerEvent,
+  type StackStatus,
+  type StoragePanel,
+  type WorktreeDetail,
 } from "@devstation/contracts";
 import { appendJsonLine } from "./config.ts";
 import type { EventBus } from "./events.ts";
+import type { JobStatus } from "./scheduler.ts";
+
+/** Daemon-composed views over the modules (overview, worktree detail, storage with database sizes). */
+export interface Views {
+  overview(): Promise<Overview>;
+  worktreeDetail(id: string): Promise<WorktreeDetail>;
+  storage(): Promise<StoragePanel>;
+  reap(dryRun: boolean): Promise<ReapRun>;
+  stackUp(): Promise<StackStatus>;
+  jobs(): JobStatus[];
+}
 
 export interface ServerDeps {
   config: DevstationConfig;
   stateDir: string;
   modules: Modules;
+  views: Views;
   events: EventBus;
   version: string;
   startedAt: Date;
@@ -43,21 +60,22 @@ function parse<S extends z.ZodType>(schema: S, body: unknown): z.output<S> {
   return schema.parse(body ?? {});
 }
 
-/** One handler per route. Phase 2 fills the `daemon` ones (overview, worktreeGet) by composition. */
+/** One handler per route; `daemon` routes are composed from the modules by `views`. */
 export function handlers(d: ServerDeps): Record<RouteName, Handler> {
   const { ingest, worktrees, readPath } = d.modules;
+  const { views } = d;
   const R = ROUTES;
   return {
     health: () => Promise.resolve({ ok: true, version: d.version, started_at: d.startedAt.toISOString(), pid: process.pid }),
-    overview: () => Promise.reject(new NotImplementedError("daemon.overview (Phase 2 composition)")),
+    overview: () => views.overview(),
     doctor: () => ingest.doctor(),
     stackStatus: () => ingest.status(),
-    stackUp: () => ingest.up(),
+    stackUp: () => views.stackUp(),
     stackDown: () => ingest.down(),
     reposList: () => worktrees.listRepos(),
     repoAdd: (_p, b) => worktrees.addRepo(parse(R.repoAdd.request, b).path),
     worktreesList: () => worktrees.list(),
-    worktreeGet: () => Promise.reject(new NotImplementedError("daemon.worktreeGet (Phase 2 composition)")),
+    worktreeGet: (p) => views.worktreeDetail(p.id ?? ""),
     worktreeCreate: (_p, b) => {
       const r = parse(R.worktreeCreate.request, b);
       return worktrees.create(r.repo, r.branch, r.path);
@@ -66,14 +84,14 @@ export function handlers(d: ServerDeps): Record<RouteName, Handler> {
     worktreeRemove: (p, b) => worktrees.remove(p.id ?? "", { dryRun: parse(R.worktreeRemove.request, b).dry_run }),
     worktreeKeep: (p, b) => worktrees.keep(p.id ?? "", parse(R.worktreeKeep.request, b).hours),
     dbReset: (p, b) => worktrees.resetDb(p.id ?? "", { fromScratch: parse(R.dbReset.request, b).from_scratch }),
-    reap: (_p, b) => worktrees.reap({ dryRun: parse(R.reap.request, b).dry_run }),
+    reap: (_p, b) => views.reap(parse(R.reap.request, b).dry_run),
     reaperLog: () => worktrees.reaperLog(200),
     telemetryList: (_p, b) => readPath.list(parse(R.telemetryList.request, b)),
     telemetryGet: (_p, b) => readPath.get(parse(R.telemetryGet.request, b)),
     telemetrySearch: (_p, b) => readPath.search(parse(R.telemetrySearch.request, b)),
     tokenSpend: (_p, b) => readPath.spend(parse(R.tokenSpend.request, b)),
     indexRebuild: () => readPath.rebuildIndex(),
-    storage: () => readPath.storage(),
+    storage: () => views.storage(),
     system: async () => ({
       version: d.version,
       config: d.config,
@@ -83,6 +101,22 @@ export function handlers(d: ServerDeps): Record<RouteName, Handler> {
       audit: readAudit(d.stateDir, 100),
     }),
   };
+}
+
+function idOf(result: unknown): string | undefined {
+  if (typeof result !== "object" || result === null) return undefined;
+  if ("id" in result && typeof result.id === "string") return result.id;
+  if ("entry" in result && typeof result.entry === "object" && result.entry !== null && "id" in result.entry && typeof result.entry.id === "string") {
+    return result.entry.id;
+  }
+  return undefined;
+}
+
+/** Tells SSE clients a worktree changed, so the UI refreshes without polling. */
+function announce(events: EventBus, id: string | undefined): void {
+  const at = new Date().toISOString();
+  if (id !== undefined) events.emit({ type: "worktree.updated", at, id });
+  events.emit({ type: "overview.updated", at });
 }
 
 function readAudit(dir: string, limit: number): unknown[] {
@@ -161,6 +195,7 @@ export function createServer(d: ServerDeps): http.Server {
             const result = await table[name](params, body);
             ok = true;
             send(res, 200, result);
+            if (route.mutates && route.module === "worktrees") announce(d.events, params.id ?? idOf(result));
           } catch (err) {
             const e = err instanceof SyntaxError ? { status: 400, body: errorBody("bad_request", `invalid JSON: ${err.message}`) } : toApiError(err);
             send(res, e.status, e.body);

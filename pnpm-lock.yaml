@@ -199,12 +199,40 @@ importers:
       '@devstation/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@devstation/ingest':
+        specifier: workspace:*
+        version: link:../ingest
+      '@devstation/read-path':
+        specifier: workspace:*
+        version: link:../read-path
       '@devstation/store':
         specifier: workspace:*
         version: link:../store
+      '@devstation/ui':
+        specifier: workspace:*
+        version: link:../ui
+      '@devstation/worktrees':
+        specifier: workspace:*
+        version: link:../worktrees
+      '@modelcontextprotocol/client':
+        specifier: 2.5.0
+        version: 2.5.0
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      playwright-core:
+        specifier: ^1.66.0
+        version: 1.66.0
 
   packages/fixture-app:
     devDependencies:

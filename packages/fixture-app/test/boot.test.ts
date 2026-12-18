@@ -4,7 +4,7 @@ import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   CanonicalAttributesSchema,
   EnvFileSchema,
@@ -45,12 +45,21 @@ interface Started {
 }
 
 const children: ChildProcess[] = [];
+const dirs: string[] = [];
+const tmpDir = (): string => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "devstation-fixture-boot-"));
+  dirs.push(d);
+  return d;
+};
 afterEach(() => {
   for (const c of children.splice(0)) if (c.exitCode === null) c.kill("SIGKILL");
 });
+afterAll(() => {
+  for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
+});
 
 async function startApi(otlp: string, extraEnv: Record<string, string> = {}): Promise<Started> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "devstation-fixture-boot-"));
+  const dir = tmpDir();
   const port = await freePort();
   const worker = await freePort();
   const text = fs
@@ -136,7 +145,7 @@ describe("M0: fixture app boots from a hand-written env file", () => {
   });
 
   it("fails fast with a clear message when PORT_API is missing", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "devstation-fixture-boot-"));
+    const dir = tmpDir();
     fs.writeFileSync(path.join(dir, ".env.devstation"), "DATABASE_URL=postgres://x@localhost/db\n");
     const child = spawn(process.execPath, [path.join(appSrc, "api.ts")], { cwd: dir, env: cleanEnv() });
     let err = "";

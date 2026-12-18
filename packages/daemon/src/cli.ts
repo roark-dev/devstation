@@ -1,12 +1,15 @@
 /**
  * `devstation` CLI: a thin client of the daemon API (DESIGN.md "CLI"). Every read command
- * takes --json. Local-only commands (agents setup, shell-init, e2e) are wired in Phase 2
- * from the Ingest track and the integration package.
+ * takes --json. Three commands run locally by design: `shell-init` prints the shell hook (it runs
+ * at every shell start and must not need the daemon), `agents setup` edits the user's own agent
+ * settings under $HOME, and `e2e` starts its own isolated station.
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { MANIFEST_FILE, ROUTES, UI_PATHS, type RouteName } from "@devstation/contracts";
+import { agentsSetup, shellInit } from "@devstation/ingest";
 import { loadConfig, stateDir } from "./config.ts";
 
 export interface CliIo {
@@ -18,6 +21,8 @@ export interface CliIo {
   /** Starts devstationd in the background (overridable in tests). */
   spawnDaemon: () => void;
   openUrl: (url: string) => void;
+  /** Runs the end-to-end script; resolves true when every step passed (overridable in tests). */
+  e2e?: (opts: { replay: boolean; out: (s: string) => void }) => Promise<boolean>;
 }
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, notImplemented: 3, daemonDown: 4 } as const;
@@ -37,7 +42,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       if (eq > 0) flags[a.slice(2, eq)] = a.slice(eq + 1);
       else {
         const next = argv[i + 1];
-        const valueFlags = new Set(["repo", "path"]);
+        const valueFlags = new Set(["repo", "path", "hours"]);
         if (valueFlags.has(a.slice(2)) && next !== undefined && !next.startsWith("--")) {
           flags[a.slice(2)] = next;
           i++;
@@ -55,7 +60,9 @@ export const USAGE = `usage: devstation <command> [--json]
   repo add [path]
   worktree create <branch> [--repo <name>] [--path <dir>]
   worktree adopt [path] | worktree list | worktree rm <id> [--dry-run]
+  worktree keep <id> [--hours <n> | --clear]
   reap [--dry-run] | db reset <id> [--from-scratch]
+  agents setup [--dry-run] | shell-init [zsh|bash]
   index rebuild | open [ui-path] | e2e [--replay]`;
 
 /** Finds the repo name from the nearest devstation.json above `dir`. */
@@ -189,8 +196,32 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         io.openUrl(`${base}${target.startsWith("/") ? target : `/${target}`}`);
         return EXIT.ok;
       }
-      case cmd === "agents setup" || cmd === "shell-init" || words[0] === "e2e":
-        throw new CliError(EXIT.notImplemented, `not implemented yet: ${cmd} (Phase 1 Ingest track / Phase 2 integration)`);
+      case words[0] === "worktree" && words[1] === "keep": {
+        const id = arg(2);
+        const hours = flags.clear === true ? null : Number(typeof flags.hours === "string" ? flags.hours : 24);
+        if (id === undefined || (hours !== null && !(hours > 0))) throw new CliError(EXIT.usage, "usage: devstation worktree keep <id> [--hours <n> | --clear]");
+        print(await call("worktreeKeep", { id }, { hours }));
+        return EXIT.ok;
+      }
+      case cmd === "agents setup": {
+        const home = io.env.HOME ?? os.homedir();
+        const r = await agentsSetup({ home, dryRun: flags["dry-run"] === true, config });
+        print({
+          dry_run: r.dryRun,
+          changes: r.changes.map((c) => ({ file: c.file, action: c.action, backup: c.backup, removed: c.removed, ...(r.dryRun ? { content: c.content } : {}) })),
+        });
+        return EXIT.ok;
+      }
+      case words[0] === "shell-init": {
+        const shell = arg(1) ?? path.basename(io.env.SHELL ?? "zsh");
+        if (shell !== "zsh" && shell !== "bash") throw new CliError(EXIT.usage, "usage: devstation shell-init [zsh|bash]");
+        io.out(shellInit(shell));
+        return EXIT.ok;
+      }
+      case words[0] === "e2e": {
+        const run = io.e2e ?? (async (o: { replay: boolean; out: (s: string) => void }) => (await import("./e2e.ts")).runE2e(o));
+        return (await run({ replay: flags.replay === true, out: io.out })) ? EXIT.ok : EXIT.failed;
+      }
       default:
         io.err(USAGE);
         return EXIT.usage;
