@@ -280,7 +280,7 @@ describe("large sessions page under the cap", () => {
     const t0 = Date.parse("2026-12-18T10:00:00Z");
     const objs = Array.from({ length: 30 }, (_, i) =>
       synthObject(
-        Array.from({ length: 10 }, (_, j) => ({ tool: "claude-code" as const, session: "big", model: "m", at: t0 + (i * 10 + j) * 1000, input: 1, output: 2, cached: 3, worktree: "wt", prompt: "x".repeat(3000) })),
+        Array.from({ length: 10 }, (_unused, j) => ({ tool: "claude-code" as const, session: "big", model: "m", at: t0 + (i * 10 + j) * 1000, input: 1, output: 2, cached: 3, worktree: "wt", prompt: "x".repeat(3000) })),
         t0 + i * 10_000 + 20_000,
         `logs_${i.toString().padStart(4, "0")}`,
       ),
