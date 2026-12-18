@@ -1,0 +1,223 @@
+/**
+ * `devstation` CLI: a thin client of the daemon API (DESIGN.md "CLI"). Every read command
+ * takes --json. Local-only commands (agents setup, shell-init, e2e) are wired in Phase 2
+ * from the Ingest track and the integration package.
+ */
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { MANIFEST_FILE, ROUTES, UI_PATHS, type RouteName } from "@devstation/contracts";
+import { loadConfig, stateDir } from "./config.ts";
+
+export interface CliIo {
+  out: (s: string) => void;
+  err: (s: string) => void;
+  env: NodeJS.ProcessEnv;
+  cwd: string;
+  fetch: typeof fetch;
+  /** Starts devstationd in the background (overridable in tests). */
+  spawnDaemon: () => void;
+  openUrl: (url: string) => void;
+}
+
+export const EXIT = { ok: 0, failed: 1, usage: 2, notImplemented: 3, daemonDown: 4 } as const;
+
+interface Parsed {
+  words: string[];
+  flags: Record<string, string | true>;
+}
+
+export function parseArgs(argv: readonly string[]): Parsed {
+  const words: string[] = [];
+  const flags: Record<string, string | true> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i] ?? "";
+    if (a.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq > 0) flags[a.slice(2, eq)] = a.slice(eq + 1);
+      else {
+        const next = argv[i + 1];
+        const valueFlags = new Set(["repo", "path"]);
+        if (valueFlags.has(a.slice(2)) && next !== undefined && !next.startsWith("--")) {
+          flags[a.slice(2)] = next;
+          i++;
+        } else flags[a.slice(2)] = true;
+      }
+    } else words.push(a);
+  }
+  return { words, flags };
+}
+
+export const USAGE = `usage: devstation <command> [--json]
+
+  up | down | status | doctor
+  agents setup | shell-init
+  repo add [path]
+  worktree create <branch> [--repo <name>] [--path <dir>]
+  worktree adopt [path] | worktree list | worktree rm <id> [--dry-run]
+  reap [--dry-run] | db reset <id> [--from-scratch]
+  index rebuild | open [ui-path] | e2e [--replay]`;
+
+/** Finds the repo name from the nearest devstation.json above `dir`. */
+export function repoFromCwd(dir: string): string | null {
+  let d = path.resolve(dir);
+  for (;;) {
+    const f = path.join(d, MANIFEST_FILE);
+    if (fs.existsSync(f)) {
+      const m = JSON.parse(fs.readFileSync(f, "utf8")) as { name?: unknown };
+      return typeof m.name === "string" ? m.name : null;
+    }
+    const up = path.dirname(d);
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+class CliError extends Error {
+  readonly code: number;
+  constructor(code: number, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export async function runCli(argv: readonly string[], io: CliIo): Promise<number> {
+  const { words, flags } = parseArgs(argv);
+  const config = loadConfig(stateDir(io.env));
+  const base = `http://127.0.0.1:${config.ports.daemon}`;
+
+  async function call(name: RouteName, params: Record<string, string> = {}, body?: unknown): Promise<unknown> {
+    const route = ROUTES[name];
+    const p = route.path.replace(/:(\w+)/g, (_m, k: string) => encodeURIComponent(params[k] ?? ""));
+    let res: Response;
+    try {
+      res = await io.fetch(`${base}${p}`, {
+        method: route.method,
+        headers: { "content-type": "application/json", "x-devstation-actor": "cli" },
+        body: route.method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+      });
+    } catch {
+      throw new CliError(EXIT.daemonDown, `devstationd is not reachable at ${base}; run \`devstation up\``);
+    }
+    const json: unknown = await res.json();
+    if (!res.ok) {
+      const msg = (json as { error?: { code?: string; message?: string } }).error;
+      throw new CliError(res.status === 501 ? EXIT.notImplemented : EXIT.failed, `${msg?.code ?? res.status}: ${msg?.message ?? "request failed"}`);
+    }
+    return json;
+  }
+
+  async function daemonUp(): Promise<boolean> {
+    try {
+      const r = await io.fetch(`${base}/api/health`);
+      return r.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  const print = (v: unknown): void => {
+    // Human formatting per command lands in Phase 2; JSON is the stable form either way.
+    io.out(flags.json === true ? JSON.stringify(v) : JSON.stringify(v, null, 2));
+  };
+
+  const cmd = words.join(" ");
+  const arg = (i: number): string | undefined => words[i];
+  try {
+    switch (true) {
+      case cmd === "up": {
+        if (!(await daemonUp())) {
+          io.spawnDaemon();
+          const deadline = Date.now() + 15_000;
+          while (!(await daemonUp())) {
+            if (Date.now() > deadline) throw new CliError(EXIT.daemonDown, "devstationd did not start within 15 seconds");
+            await new Promise((r) => setTimeout(r, 250));
+          }
+        }
+        print(await call("stackUp"));
+        return EXIT.ok;
+      }
+      case cmd === "down":
+        print(await call("stackDown"));
+        return EXIT.ok;
+      case cmd === "status":
+        print(await call("overview"));
+        return EXIT.ok;
+      case cmd === "doctor": {
+        const r = (await call("doctor")) as { ok?: boolean };
+        print(r);
+        return r.ok === true ? EXIT.ok : EXIT.failed;
+      }
+      case cmd === "repo add" || (words[0] === "repo" && words[1] === "add"):
+        print(await call("repoAdd", {}, { path: path.resolve(io.cwd, arg(2) ?? ".") }));
+        return EXIT.ok;
+      case words[0] === "worktree" && words[1] === "create": {
+        const branch = arg(2);
+        const repo = typeof flags.repo === "string" ? flags.repo : repoFromCwd(io.cwd);
+        if (branch === undefined || repo === null) throw new CliError(EXIT.usage, "usage: devstation worktree create <branch> [--repo <name>]");
+        const body: Record<string, string> = { repo, branch };
+        if (typeof flags.path === "string") body.path = path.resolve(io.cwd, flags.path);
+        print(await call("worktreeCreate", {}, body));
+        return EXIT.ok;
+      }
+      case words[0] === "worktree" && words[1] === "adopt":
+        print(await call("worktreeAdopt", {}, { path: path.resolve(io.cwd, arg(2) ?? ".") }));
+        return EXIT.ok;
+      case cmd === "worktree list":
+        print(await call("worktreesList"));
+        return EXIT.ok;
+      case words[0] === "worktree" && words[1] === "rm": {
+        const id = arg(2);
+        if (id === undefined) throw new CliError(EXIT.usage, "usage: devstation worktree rm <id> [--dry-run]");
+        print(await call("worktreeRemove", { id }, { dry_run: flags["dry-run"] === true }));
+        return EXIT.ok;
+      }
+      case cmd === "reap":
+        print(await call("reap", {}, { dry_run: flags["dry-run"] === true }));
+        return EXIT.ok;
+      case words[0] === "db" && words[1] === "reset": {
+        const id = arg(2);
+        if (id === undefined) throw new CliError(EXIT.usage, "usage: devstation db reset <id> [--from-scratch]");
+        print(await call("dbReset", { id }, { from_scratch: flags["from-scratch"] === true }));
+        return EXIT.ok;
+      }
+      case cmd === "index rebuild":
+        print(await call("indexRebuild"));
+        return EXIT.ok;
+      case words[0] === "open": {
+        const target = arg(1) ?? UI_PATHS.overview;
+        io.openUrl(`${base}${target.startsWith("/") ? target : `/${target}`}`);
+        return EXIT.ok;
+      }
+      case cmd === "agents setup" || cmd === "shell-init" || words[0] === "e2e":
+        throw new CliError(EXIT.notImplemented, `not implemented yet: ${cmd} (Phase 1 Ingest track / Phase 2 integration)`);
+      default:
+        io.err(USAGE);
+        return EXIT.usage;
+    }
+  } catch (err) {
+    if (err instanceof CliError) {
+      io.err(`devstation: ${err.message}`);
+      return err.code;
+    }
+    throw err;
+  }
+}
+
+if (import.meta.main) {
+  const code = await runCli(process.argv.slice(2), {
+    out: (s) => process.stdout.write(`${s}\n`),
+    err: (s) => process.stderr.write(`${s}\n`),
+    env: process.env,
+    cwd: process.cwd(),
+    fetch,
+    spawnDaemon: () => {
+      const child = spawn(process.execPath, [path.join(import.meta.dirname, "main.ts")], { detached: true, stdio: "ignore" });
+      child.unref();
+    },
+    openUrl: (url) => {
+      spawn("open", [url], { stdio: "ignore", detached: true }).unref();
+    },
+  });
+  process.exit(code);
+}

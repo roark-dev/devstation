@@ -1,0 +1,114 @@
+# Devstation build status
+
+Spec: `DESIGN.md` (unchanged). Scope of this build: Phases 0–2 for this repo only. Out of scope: the Scaffold track,
+the M7 checks, the eval station.
+
+## Phase state
+
+| Phase | State |
+| --- | --- |
+| 0. Contracts, fixtures, fixture app, daemon skeleton, track directories | **Done.** M0 checks pass as automated tests. Waiting for owner OK on the contracts before Phase 1 |
+| 1. Tracks: Ingest, Worktrees, Read path, UI | Not started. One subagent per track, own git worktree + branch, own directory |
+| 2. Integration, `devstation e2e`, database isolation and failure tests | Not started |
+
+## Repo layout
+
+| Path | What | Owner |
+| --- | --- | --- |
+| `packages/contracts` | Zod schemas + helpers (key layout, ids/ports, manifest, env file, config, registry, reaper, index objects, canonical line, OTLP shapes, MCP tools, daemon API, module interfaces, StoreClient), generated JSON Schemas in `schemas/`, examples in `examples/`, recorded fixtures in `fixtures/` | Lead, read-only for tracks |
+| `packages/store` | `S3Store` (AWS SDK, endpoint from config) and `MemoryStore` | Lead, read-only for tracks |
+| `packages/fixture-app` | Zero-dependency service meeting the repo contract (api + worker, Postgres queue, OTLP/JSON export, canonical lines) | Lead |
+| `packages/daemon` | `devstationd` skeleton (config, scheduler, HTTP API from the route table, SSE, audit log, stub modules) and the `devstation` CLI | Lead, Phase 2 |
+| `packages/ingest`, `packages/worktrees`, `packages/read-path`, `packages/ui` | Phase 1 tracks; each has a `README.md` brief | Track agents |
+
+Gates: `pnpm lint` (oxlint + eslint strict type-checked), `pnpm typecheck` (tsc), `pnpm test` (unit), `pnpm test:int`
+(integration, Docker/Postgres/git), `pnpm schemas` regenerates JSON Schemas (a test fails if stale).
+Runtime: Node 24.4 runs `.ts` directly (type stripping), so there is no build step for Node packages.
+
+## Verified
+
+| Check | How |
+| --- | --- |
+| M0 "The schema validates the example manifest" | `packages/contracts/test/contracts.test.ts` (DESIGN.md example and fixture-app manifest) |
+| M0 "The fixture app boots from a hand-written env file" | `packages/fixture-app/test/boot.test.ts` (`test/hand-written.env`; also fail-fast, canonical lines, TRACEPARENT) |
+| Env file render matches the DESIGN.md example byte for byte (after the header line) | contracts test |
+| Fixtures are real captures (Claude Code 2.1.352, Codex 0.178.0, fixture app), scrubbed of personal values | `packages/contracts/fixtures/README.md` |
+| Codex honors `OTEL_RESOURCE_ATTRIBUTES` (DESIGN "To verify" 1) | captured resource carries `devstation.worktree` |
+| Codex `input_token_count` includes cached tokens (DESIGN "To verify" 2) | captured: input 15444, cached 15340 |
+| Telemetry settings checked against live docs on 2026-12-17 | code.claude.com monitoring-usage + settings; developers.openai.com codex config-advanced + config-reference |
+
+Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 unit tests pass.
+
+## Pending / not verified
+
+- Everything in M1–M6 and the e2e, isolation and failure tests (Phases 1–2).
+- DESIGN "To verify": Codex IDE extension and desktop app export with user-level config (needs a manual check);
+  RustFS lifecycle via S3 API (Ingest); OTTL routing on collector 0.167.0 (Ingest); MCP registration steps (Ingest).
+- M2 "daemon running after logout and login" cannot be automated on this machine; it will be reported as manual.
+
+## Defaults chosen (DESIGN.md "Defaults to confirm" all taken as listed)
+
+- All listed defaults: 365-day agent/index retention, 14-day app cap, 15-min quiet window, report-only reaper,
+  1-hour orphan grace, 10-s batch, 30-s indexer, 20 GB bucket warning, 10 GB disk warning, ports 41000–41999 in blocks
+  of 10, daemon 4700, 50 KB MCP cap, index under `index/`, name Devstation.
+- Canonical ports kept as defaults at the owner's request: 4317, 4318, 4700, 5432, 9000 (+9001 RustFS console).
+- Pinned images: collector `otel/opentelemetry-collector-contrib:0.167.0`, RustFS `rustfs/rustfs:1.0.7` (latest
+  stable), Postgres `postgres:18.7` (**provisional**: the major version is an owner decision).
+- Worktree id path hash: first 4 hex of FNV-1a-32 of the absolute path (DESIGN does not name a hash; FNV keeps the
+  contract package browser-safe).
+- Repo names: `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, max 24 chars; service names same shape, max 31; a manifest has 1–10 services.
+- Manifest `commands.setup` is optional; `migrate` and `seed` are required.
+- Env file: one header comment line, then the variables in DESIGN order; no quoting or expansion. Optional
+  `DEVSTATION_QUEUE_NAMESPACE` only when a broker queue is chosen.
+- Registry file: `{schema_version: 1, repos: [...], worktrees: [...]}`. Entries add optional fields with defaults
+  (`flags`, `keep_until`, `missing_since`, `queue_namespace`, `reap` progress, `reaped_at`); `port_base` is null once freed.
+- Reap steps recorded in order: `worktree_removed`, `branch_deleted`, `database_dropped`, `queue_deleted`,
+  `app_prefix_deleted`, `ports_freed`. Audit: `reaper.log` (reaper) and `audit.log` (every mutating API call), JSON lines.
+- Normalized tokens: `input_tokens` excludes cache (Claude meaning; Codex = input − cached); Codex
+  `cache_write_token_count` maps to `cache_write_tokens`; `tool_tokens` is informational, never summed into totals.
+  Codex cost from a price table; unknown model → `cost_source: "unknown"`, cost 0.
+- Spend rollups are keyed by event day (UTC); raw keys by collector write hour, as DESIGN says.
+- Daemon API: telemetry queries are `POST /api/telemetry/{list,get,search,spend}` with the MCP tool input as the body,
+  so the UI, CLI and MCP share one schema. Errors use one `ApiError` shape; 501 for unimplemented.
+- `DEVSTATION_HOME` overrides `~/.devstation`; every test uses a temp dir.
+- Canonical line identification: attribute `event.name = "canonical"`.
+
+## Deviations and spec issues found
+
+1. **Ports in use.** 4317/4318 are held by the `agent-tracing-jaeger-1` container (your Claude Code telemetry goes there
+   today, via `~/.claude/settings.json`), 5432 by `skill-connector-postgres-1`. Track tests use free ephemeral ports.
+   Going live on the canonical ports needs those freed first: owner decision.
+2. **Colima mounts.** Docker (colima) shares only `/tmp/colima` (rw) and `~/Documents/projects` (ro). DESIGN's
+   `~/.devstation/data/rustfs` host volume can't be written. Plan: Docker named volumes for RustFS, Postgres and the
+   collector queue, and inline Compose configs. Alternative: add a writable colima mount (changes your colima config).
+3. **Codex token fields differ from DESIGN's table:** `cache_write_token_count` is reported; `tool_token_count` equals
+   input + output (a total); `input_token_count` includes cached tokens.
+4. **Claude Code event naming:** `event.name` attribute is unprefixed (`api_request`); the log body is
+   `claude_code.api_request`. Codex's `event.name` is prefixed (`codex.sse_event`).
+5. **Fixture app OTLP encoding:** it sends OTLP/HTTP JSON (zero dependencies), while its env file says
+   `http/protobuf`. The collector accepts both; the scaffold will use protobuf.
+6. **Indexer window gap (spec):** "lists the current and previous hour" misses data if the daemon is down for more than
+   an hour. The read path should list from the checkpoint's hour to now.
+7. **Unowned check:** M2 "daemon running after logout and login" belongs to no track's Builds column; the LaunchAgent
+   is assigned to Ingest, and the check is manual.
+8. **Captured traces inherit `TRACEPARENT`.** `claude -p` and `codex exec` started from inside a Claude Code session
+   join that session's trace, so fixture root spans have parents that are not in the fixture.
+
+## Owner decisions
+
+| Question | Status |
+| --- | --- |
+| Postgres major version (pinned 18.7 provisionally) | Open |
+| Free 4317/4318 (Jaeger) and 5432 before going live on canonical ports | Open, needed in Phase 2 |
+| Colima: named volumes (default) vs a writable mount for `~/.devstation/data` | Open, default named volumes |
+| Queue backend for the scaffold | Open; ask when Worktrees reaches queue isolation (needs the scaffold repo path) |
+| Raw API bodies | Off (DESIGN default) |
+| Platform | macOS (this machine) |
+| Front-end port slot | Scaffold question; out of scope here |
+| `agents setup`, `shell-init`, LaunchAgent on the real HOME | Not done; built and tested against a temp HOME until you say go |
+
+## How to resume
+
+Read this file, then `packages/*/README.md`. Contracts are frozen after owner OK; change them only via the lead,
+regenerate schemas (`pnpm schemas`) and tell every track. Captures live in gitignored `.capture/`; rebuild fixtures with
+`node packages/contracts/scripts/build-fixtures.ts .capture`.

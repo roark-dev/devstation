@@ -1,0 +1,48 @@
+{
+  "title": ".env.devstation variables (parsed)",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "DEVSTATION_WORKTREE": {
+      "type": "string",
+      "maxLength": 48,
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    },
+    "DEVSTATION_REPO": {
+      "type": "string",
+      "maxLength": 24,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "DATABASE_URL": {
+      "type": "string",
+      "pattern": "^postgres(?:ql)?:\\/\\/"
+    },
+    "OTEL_EXPORTER_OTLP_ENDPOINT": {
+      "type": "string",
+      "format": "uri"
+    },
+    "OTEL_EXPORTER_OTLP_PROTOCOL": {
+      "type": "string",
+      "const": "http/protobuf"
+    },
+    "OTEL_RESOURCE_ATTRIBUTES": {
+      "type": "string",
+      "pattern": "^devstation\\.worktree=[a-z0-9-]+,devstation\\.repo=[a-z0-9-]+$"
+    },
+    "DEVSTATION_QUEUE_NAMESPACE": {
+      "type": "string",
+      "pattern": "^[a-z0-9_:-]+$"
+    }
+  },
+  "required": [
+    "DEVSTATION_WORKTREE",
+    "DEVSTATION_REPO",
+    "DATABASE_URL",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_PROTOCOL",
+    "OTEL_RESOURCE_ATTRIBUTES"
+  ],
+  "additionalProperties": {
+    "type": "string"
+  }
+}

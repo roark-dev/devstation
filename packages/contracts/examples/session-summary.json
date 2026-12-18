@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "tool": "claude-code",
+  "session_id": "e6a551c0-feac-4778-9ffa-e98f64eec6c2",
+  "service_name": "claude-code",
+  "worktree": "fixture-main-e205",
+  "repo": "fixture",
+  "started_at": "2026-12-18T04:14:57.000Z",
+  "last_seen_at": "2026-12-18T04:15:01.200Z",
+  "prompt_count": 1,
+  "tool_call_count": 1,
+  "error_count": 0,
+  "totals": {
+    "requests": 2,
+    "input_tokens": 4,
+    "output_tokens": 90,
+    "cache_read_tokens": 32099,
+    "cache_write_tokens": 8174,
+    "reasoning_tokens": 0,
+    "tool_tokens": 0,
+    "cost_usd": 0.00200119
+  },
+  "by_model": {
+    "claude-haiku-5-5": {
+      "requests": 2,
+      "input_tokens": 4,
+      "output_tokens": 90,
+      "cache_read_tokens": 32099,
+      "cache_write_tokens": 8174,
+      "reasoning_tokens": 0,
+      "tool_tokens": 0,
+      "cost_usd": 0.00200119
+    }
+  },
+  "raw_keys": [
+    "agent/claude-code/logs/2026/12/18/04/logs_0001.json.gz",
+    "agent/claude-code/traces/2026/12/18/04/traces_0002.json.gz"
+  ],
+  "updated_at": "2026-12-18T04:15:30.000Z"
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env.devstation
+*.log
+.DS_Store
+/tmp/
+.capture/

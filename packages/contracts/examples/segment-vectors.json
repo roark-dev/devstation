@@ -1,0 +1,16 @@
+{
+  "$comment": "sanitizeSegment(input) == output. The collector's OTTL routing must produce the same segments.",
+  "vectors": [
+    { "input": "api", "output": "api" },
+    { "input": "API", "output": "api" },
+    { "input": "My Service", "output": "my-service" },
+    { "input": "svc/v2", "output": "svc-v2" },
+    { "input": "a  b//c", "output": "a-b-c" },
+    { "input": "worker_1.blue", "output": "worker_1.blue" },
+    { "input": "acme-feat-billing-3f2a", "output": "acme-feat-billing-3f2a" },
+    { "input": "_unassigned", "output": "_unassigned" },
+    { "input": "café", "output": "caf-" },
+    { "input": "", "output": "_invalid" },
+    { "input": "..", "output": "_invalid" }
+  ]
+}

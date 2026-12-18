@@ -1,0 +1,14 @@
+{
+  "name": "@devstation/store",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "StoreClient implementations: S3Store (AWS SDK, any S3 endpoint) and MemoryStore (tests). Part of the Phase 0 contract layer; read-only for tracks.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
+    "@devstation/contracts": "workspace:*"
+  }
+}

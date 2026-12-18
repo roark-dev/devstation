@@ -1,0 +1,11 @@
+{
+  "name": "fixture",
+  "default_branch": "main",
+  "services": ["api", "worker"],
+  "commands": {
+    "setup": "node --version",
+    "migrate": "node src/migrate.ts",
+    "seed": "node src/seed.ts"
+  },
+  "template_inputs": ["migrations", "seed"]
+}

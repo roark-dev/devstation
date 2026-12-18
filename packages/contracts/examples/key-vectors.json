@@ -1,0 +1,12 @@
+{
+  "$comment": "collectorS3Prefix(resource, signal) == prefix. Acceptance tests for the collector assert the same layout.",
+  "vectors": [
+    { "service_name": "api", "worktree": "wt1", "signal": "logs", "prefix": "app/wt1/api/logs" },
+    { "service_name": "api", "worktree": null, "signal": "traces", "prefix": "app/_unassigned/api/traces" },
+    { "service_name": "Billing API", "worktree": "acme-feat-billing-3f2a", "signal": "metrics", "prefix": "app/acme-feat-billing-3f2a/billing-api/metrics" },
+    { "service_name": "claude-code", "worktree": "wt1", "signal": "logs", "prefix": "agent/claude-code/logs" },
+    { "service_name": "claude-code-desktop", "worktree": null, "signal": "traces", "prefix": "agent/claude-code/traces" },
+    { "service_name": "codex_exec", "worktree": "wt1", "signal": "logs", "prefix": "agent/codex/logs" },
+    { "service_name": "codex-cli", "worktree": null, "signal": "metrics", "prefix": "agent/codex/metrics" }
+  ]
+}

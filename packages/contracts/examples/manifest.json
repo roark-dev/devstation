@@ -1,0 +1,11 @@
+{
+  "name": "acme",
+  "default_branch": "main",
+  "services": ["api", "worker", "agent"],
+  "commands": {
+    "setup": "<install dependencies>",
+    "migrate": "<apply migrations>",
+    "seed": "<load seed data>"
+  },
+  "template_inputs": ["<migrations dir>", "<seed files>"]
+}

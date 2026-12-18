@@ -1,0 +1,15 @@
+{
+  "name": "@devstation/fixture-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal service that meets the DESIGN.md repo contract. Zero runtime dependencies so tests can copy it into throwaway git repos; needs Node >= 24.4 and psql on PATH.",
+  "scripts": {
+    "dev": "node src/dev.ts",
+    "migrate": "node src/migrate.ts",
+    "seed": "node src/seed.ts"
+  },
+  "devDependencies": {
+    "@devstation/contracts": "workspace:*"
+  }
+}

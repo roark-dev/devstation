@@ -1,0 +1,274 @@
+import fs from "node:fs";
+import path from "node:path";
+import * as fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import {
+  CanonicalAttributesSchema,
+  CheckpointSchema,
+  ConfigSchema,
+  EnvFileSchema,
+  ManifestSchema,
+  MCP_TOOLS,
+  OverviewSchema,
+  RegistrySchema,
+  SEGMENT_PATTERN,
+  SessionSummarySchema,
+  SpendRollupSchema,
+  StorageSnapshotSchema,
+  WorktreeEntrySchema,
+  DEFAULT_PORT_RANGE,
+  WORKTREE_ID_PATTERN,
+  blockBase,
+  blockCount,
+  blockIndex,
+  collectorS3Prefix,
+  databaseUrl,
+  envFileVars,
+  flattenLogs,
+  LogsDataSchema,
+  parseEnvFile,
+  parseRawKey,
+  rawKey,
+  renderEnvFile,
+  sanitizeSegment,
+  worktreeDatabase,
+  worktreeId,
+  type RawKey,
+} from "../src/index.ts";
+import { FIXTURE_WORKTREE, fixtureObjects, loadFixture } from "../src/fixtures.ts";
+import { buildSchemas, render } from "../scripts/gen-schemas.ts";
+
+const root = path.join(import.meta.dirname, "..");
+const example = (f: string): unknown => JSON.parse(fs.readFileSync(path.join(root, "examples", f), "utf8"));
+const exampleText = (f: string): string => fs.readFileSync(path.join(root, "examples", f), "utf8");
+
+describe("M0: manifest schema", () => {
+  it("validates the DESIGN.md example manifest", () => {
+    expect(ManifestSchema.safeParse(example("manifest.json")).success).toBe(true);
+  });
+
+  it("validates the fixture app's manifest", () => {
+    const m = JSON.parse(fs.readFileSync(path.join(root, "..", "fixture-app", "devstation.json"), "utf8")) as unknown;
+    expect(ManifestSchema.parse(m).services).toEqual(["api", "worker"]);
+  });
+
+  it.each([
+    ["duplicate services", { services: ["api", "api"] }],
+    ["more than 10 services", { services: Array.from({ length: 11 }, (_, i) => `s${i}`) }],
+    ["uppercase repo name", { name: "Acme" }],
+    ["unknown key", { extra: true }],
+    ["missing migrate", { commands: { seed: "x" } }],
+  ])("rejects %s", (_label, patch) => {
+    const m = { ...(example("manifest.json") as object), ...patch };
+    expect(ManifestSchema.safeParse(m).success).toBe(false);
+  });
+});
+
+describe("env file", () => {
+  const input = {
+    worktree: "acme-feat-billing-3f2a",
+    repo: "acme",
+    services: ["api", "worker", "agent"],
+    portBase: 41020,
+    databaseUrl: databaseUrl({ user: "devstation", password: "devstation", host: "localhost", port: 5432 }, "wt_acme_feat_billing_3f2a"),
+    otlpEndpoint: "http://localhost:4318",
+  };
+
+  it("renders exactly the DESIGN.md example after the header line", () => {
+    const rendered = renderEnvFile(input).split("\n").slice(1).join("\n");
+    expect(rendered).toBe(exampleText("env-file.env"));
+  });
+
+  it("parses the DESIGN.md example into a valid env file", () => {
+    expect(EnvFileSchema.safeParse(parseEnvFile(exampleText("env-file.env"))).success).toBe(true);
+  });
+
+  it("round-trips render and parse for any port base and services", async () => {
+    await fc.assert(
+      fc.property(
+        fc.uniqueArray(fc.stringMatching(/^[a-z][a-z0-9]{0,8}$/), { minLength: 1, maxLength: 10 }),
+        fc.integer({ min: 0, max: 99 }),
+        (services, block) => {
+          const i = { ...input, services, portBase: 41000 + block * 10 };
+          const parsed = parseEnvFile(renderEnvFile(i));
+          expect(Object.entries(parsed)).toEqual(envFileVars(i));
+          expect(EnvFileSchema.safeParse(parsed).success).toBe(true);
+        },
+      ),
+    );
+  });
+
+  it("rejects malformed lines", () => {
+    expect(() => parseEnvFile("NOT A PAIR\n")).toThrow(/line 1/);
+    expect(() => parseEnvFile("lower=1\n")).toThrow(/invalid key/);
+  });
+});
+
+describe("key layout", () => {
+  it("sanitizes segments per the shared vectors", () => {
+    const { vectors } = example("segment-vectors.json") as { vectors: { input: string; output: string }[] };
+    for (const v of vectors) expect(sanitizeSegment(v.input)).toBe(v.output);
+  });
+
+  it("sanitized segments are valid and idempotent", async () => {
+    await fc.assert(
+      fc.property(fc.string(), (s) => {
+        const out = sanitizeSegment(s);
+        expect(out).toMatch(SEGMENT_PATTERN);
+        expect(sanitizeSegment(out)).toBe(out);
+      }),
+    );
+  });
+
+  it("routes resources to prefixes per the shared vectors", () => {
+    const { vectors } = example("key-vectors.json") as {
+      vectors: { service_name: string; worktree: string | null; signal: "logs" | "traces" | "metrics"; prefix: string }[];
+    };
+    for (const v of vectors) {
+      expect(collectorS3Prefix({ serviceName: v.service_name, worktree: v.worktree }, v.signal)).toBe(v.prefix);
+    }
+  });
+
+  it("parses every key it builds", async () => {
+    const seg = fc.stringMatching(/^[a-z0-9._-]{1,12}$/).filter((s) => s !== "." && s !== "..");
+    const hour = fc.date({ min: new Date("2000-01-01"), max: new Date("2099-12-31"), noInvalidDate: true }).map(
+      (d) => d.toISOString().slice(0, 13).replace(/[-T]/g, "/"),
+    );
+    const signal = fc.constantFrom("logs" as const, "traces" as const, "metrics" as const);
+    const file = fc.stringMatching(/^[a-z0-9_]{1,20}$/).map((s) => `${s}.json.gz`);
+    const key: fc.Arbitrary<RawKey> = fc.oneof(
+      fc.record({ kind: fc.constant("agent" as const), tool: fc.constantFrom("claude-code" as const, "codex" as const), signal, hour, file }),
+      fc.record({ kind: fc.constant("app" as const), worktree: seg, service: seg, signal, hour, file }),
+    );
+    await fc.assert(
+      fc.property(key, (k) => {
+        expect(parseRawKey(rawKey(k))).toEqual(k);
+      }),
+    );
+  });
+
+  it("does not parse index keys as raw keys", () => {
+    expect(parseRawKey("index/agent/2026/12/18/claude-code/x.json")).toBeNull();
+  });
+});
+
+describe("worktree ids and ports", () => {
+  it("matches the recorded vectors", () => {
+    const { vectors } = example("worktree-id-vectors.json") as { vectors: { repo: string; branch: string; path: string; id: string }[] };
+    expect(vectors.length).toBeGreaterThan(0);
+    for (const v of vectors) expect(worktreeId(v.repo, v.branch, v.path)).toBe(v.id);
+  });
+
+  it("ids are slugs of at most 48 chars and make valid database names", async () => {
+    await fc.assert(
+      fc.property(fc.stringMatching(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).filter((r) => r.length <= 24), fc.string(), fc.string(), (repo, branch, p) => {
+        const id = worktreeId(repo, branch, p);
+        expect(id.length).toBeLessThanOrEqual(48);
+        expect(id).toMatch(WORKTREE_ID_PATTERN);
+        expect(worktreeDatabase(id)).toMatch(/^wt_[a-z0-9_]+$/);
+        expect(worktreeDatabase(id).length).toBeLessThanOrEqual(63);
+      }),
+    );
+  });
+
+  it("has 100 blocks of 10 between 41000 and 41999", () => {
+    expect(blockCount(DEFAULT_PORT_RANGE)).toBe(100);
+    for (let n = 0; n < 100; n++) expect(blockIndex(DEFAULT_PORT_RANGE, blockBase(DEFAULT_PORT_RANGE, n))).toBe(n);
+    expect(blockIndex(DEFAULT_PORT_RANGE, 41005)).toBeNull();
+    expect(blockIndex(DEFAULT_PORT_RANGE, 42000)).toBeNull();
+  });
+});
+
+describe("registry and config", () => {
+  it("validates the DESIGN.md registry entry and fills defaults", () => {
+    const e = WorktreeEntrySchema.parse(example("registry-entry.json"));
+    expect(e.flags).toEqual([]);
+    expect(e.reap).toBeNull();
+  });
+
+  it("validates the example registry", () => {
+    expect(RegistrySchema.safeParse(example("registry.json")).success).toBe(true);
+  });
+
+  it("an empty config is all defaults, matching examples/config.json", () => {
+    const c = ConfigSchema.parse({});
+    expect(c).toEqual(example("config.json"));
+    expect(c.ports).toEqual({ otlp_http: 4318, otlp_grpc: 4317, daemon: 4700, postgres: 5432, store: 9000, store_console: 9001 });
+    expect(c.reaper.enabled).toBe(false);
+  });
+
+  it("partial config keeps other defaults", () => {
+    const c = ConfigSchema.parse({ ports: { postgres: 15432 } });
+    expect(c.ports.postgres).toBe(15432);
+    expect(c.ports.otlp_http).toBe(4318);
+  });
+});
+
+describe("index, API and MCP examples", () => {
+  it.each([
+    ["session-summary.json", SessionSummarySchema],
+    ["spend-rollup.json", SpendRollupSchema],
+    ["checkpoint.json", CheckpointSchema],
+    ["storage-snapshot.json", StorageSnapshotSchema],
+    ["overview.json", OverviewSchema],
+  ] as const)("%s validates", (file, schema) => {
+    const r = schema.safeParse(example(file));
+    expect(r.error?.issues ?? []).toEqual([]);
+  });
+
+  it("MCP example inputs validate", () => {
+    const inputs = example("mcp-inputs.json") as Record<keyof typeof MCP_TOOLS, unknown[]>;
+    for (const [tool, list] of Object.entries(inputs) as [keyof typeof MCP_TOOLS, unknown[]][]) {
+      for (const i of list) expect(MCP_TOOLS[tool].input.safeParse(i).success, `${tool} ${JSON.stringify(i)}`).toBe(true);
+    }
+  });
+
+  it("telemetry_search needs a query or attributes", () => {
+    expect(MCP_TOOLS.telemetry_search.input.safeParse({ kind: "app" }).success).toBe(false);
+  });
+});
+
+describe("fixtures", () => {
+  it("app fixture canonical lines satisfy the canonical contract", () => {
+    const records = loadFixture("app", "logs").flatMap((d) => [...flattenLogs(LogsDataSchema.parse(d))]);
+    expect(records).toHaveLength(2);
+    for (const r of records) {
+      expect(CanonicalAttributesSchema.safeParse(r.attributes).error?.issues ?? []).toEqual([]);
+      expect(r.resource["devstation.worktree"]).toBe(FIXTURE_WORKTREE);
+      expect(r.record.traceId).toMatch(/^[0-9a-f]{32}$/);
+    }
+  });
+
+  it("every agent fixture resource is tagged with the fixture worktree", () => {
+    for (const source of ["claude-code", "codex"] as const) {
+      const tags = loadFixture(source, "logs").flatMap((d) => [...flattenLogs(LogsDataSchema.parse(d))].map((r) => r.resource["devstation.worktree"]));
+      expect(new Set(tags)).toEqual(new Set([FIXTURE_WORKTREE]));
+    }
+  });
+
+  it("simulated collector objects land under the contract layout", () => {
+    const objs = fixtureObjects({ at: new Date("2026-12-18T04:30:00Z") });
+    const parsed = objs.map((o) => parseRawKey(o.key));
+    expect(parsed.every((p) => p !== null)).toBe(true);
+    const prefixes = new Set(objs.map((o) => o.key.split("/").slice(0, 4).join("/")));
+    expect(prefixes).toContain("app/fixture-main-e205/api/logs");
+    expect(prefixes).toContain("agent/claude-code/logs/2026");
+    expect(prefixes).toContain("agent/codex/traces/2026");
+    expect(objs.find((o) => o.key.startsWith("app/"))?.key).toMatch(/\/2026\/12\/18\/04\/[^/]+\.json\.gz$/);
+  });
+
+  it("can retag app fixtures for a second worktree or no worktree", () => {
+    const keys = fixtureObjects({ sources: ["app"], appWorktree: "fixture-other-0000" }).map((o) => o.key);
+    expect(keys.every((k) => k.startsWith("app/fixture-other-0000/api/"))).toBe(true);
+    const none = fixtureObjects({ sources: ["app"], appWorktree: null }).map((o) => o.key);
+    expect(none.every((k) => k.startsWith("app/_unassigned/api/"))).toBe(true);
+  });
+});
+
+describe("generated JSON Schemas", () => {
+  it("are up to date with the zod sources (run `pnpm schemas`)", () => {
+    for (const [file, schema] of Object.entries(buildSchemas())) {
+      expect(fs.readFileSync(path.join(root, "schemas", file), "utf8"), file).toBe(render(schema));
+    }
+  });
+});

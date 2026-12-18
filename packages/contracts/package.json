@@ -1,0 +1,14 @@
+{
+  "name": "@devstation/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Frozen contracts shared by every track. Read-only after Phase 0: changes go through the lead.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

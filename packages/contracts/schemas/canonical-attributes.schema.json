@@ -1,0 +1,85 @@
+{
+  "title": "Canonical log line attributes",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "event.name": {
+      "type": "string",
+      "const": "canonical"
+    },
+    "unit.kind": {
+      "type": "string",
+      "enum": [
+        "http",
+        "job",
+        "agent_run"
+      ]
+    },
+    "unit.name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "http.request.method": {
+      "type": "string"
+    },
+    "http.response.status_code": {
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "error"
+      ]
+    },
+    "duration_ms": {
+      "type": "number",
+      "minimum": 0
+    },
+    "error.type": {
+      "type": "string"
+    },
+    "error.message": {
+      "type": "string"
+    },
+    "db.query_count": {
+      "type": "number",
+      "minimum": 0
+    },
+    "db.duration_ms": {
+      "type": "number",
+      "minimum": 0
+    },
+    "llm.calls": {
+      "type": "number",
+      "minimum": 0
+    },
+    "llm.input_tokens": {
+      "type": "number",
+      "minimum": 0
+    },
+    "llm.output_tokens": {
+      "type": "number",
+      "minimum": 0
+    },
+    "user.id": {
+      "type": "string"
+    },
+    "tenant.id": {
+      "type": "string"
+    },
+    "git.sha": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "event.name",
+    "unit.kind",
+    "unit.name",
+    "outcome",
+    "duration_ms"
+  ],
+  "additionalProperties": {}
+}

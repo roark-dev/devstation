@@ -1,0 +1,35 @@
+{
+  "$comment": "worktreeId(repo, branch, path) == id; hash is the first 4 hex of FNV-1a-32 over the absolute path.",
+  "vectors": [
+    {
+      "repo": "acme",
+      "branch": "feat/billing",
+      "path": "/Users/me/code/acme-worktrees/feat-billing",
+      "id": "acme-feat-billing-eeda"
+    },
+    {
+      "repo": "acme",
+      "branch": "main",
+      "path": "/Users/me/code/acme",
+      "id": "acme-main-e899"
+    },
+    {
+      "repo": "fixture",
+      "branch": "Feature/ÜBER long branch name with spaces and more words",
+      "path": "/tmp/x",
+      "id": "fixture-feature-ber-long-branch-name-with-s-ff28"
+    },
+    {
+      "repo": "acme",
+      "branch": "///",
+      "path": "/a",
+      "id": "acme-head-70d2"
+    },
+    {
+      "repo": "a-very-long-repo-name-24",
+      "branch": "x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/x/",
+      "path": "/p",
+      "id": "a-very-long-repo-name-24-x-x-x-x-x-x-x-x-x-5fd1"
+    }
+  ]
+}

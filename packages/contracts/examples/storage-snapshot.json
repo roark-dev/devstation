@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "date": "2026-12-18",
+  "taken_at": "2026-12-18T04:20:00.000Z",
+  "full": false,
+  "agent": {
+    "bytes": 300000,
+    "objects": 20,
+    "by_tool": {
+      "claude-code": {
+        "bytes": 40000,
+        "objects": 7
+      },
+      "codex": {
+        "bytes": 260000,
+        "objects": 13
+      }
+    }
+  },
+  "app": {
+    "bytes": 4000,
+    "objects": 2,
+    "by_worktree": {
+      "fixture-main-e205": {
+        "bytes": 4000,
+        "objects": 2
+      }
+    }
+  },
+  "index": {
+    "bytes": 2000,
+    "objects": 3
+  },
+  "other": {
+    "bytes": 0,
+    "objects": 0
+  }
+}

@@ -1,0 +1,217 @@
+{
+  "generated_at": "2026-12-18T04:20:00.000Z",
+  "storage": {
+    "taken_at": "2026-12-18T04:20:00.000Z",
+    "total_bytes": 306000,
+    "agent": {
+      "bytes": 300000,
+      "objects": 20,
+      "by_tool": [
+        {
+          "tool": "codex",
+          "bytes": 260000,
+          "objects": 13
+        },
+        {
+          "tool": "claude-code",
+          "bytes": 40000,
+          "objects": 7
+        }
+      ]
+    },
+    "app": {
+      "bytes": 4000,
+      "objects": 2,
+      "by_worktree": [
+        {
+          "worktree": "fixture-main-e205",
+          "bytes": 4000,
+          "objects": 2,
+          "database_bytes": 7800000
+        },
+        {
+          "worktree": "_unassigned",
+          "bytes": 0,
+          "objects": 0,
+          "database_bytes": null
+        }
+      ]
+    },
+    "index": {
+      "bytes": 2000,
+      "objects": 3
+    },
+    "trend": [
+      {
+        "date": "2026-12-17",
+        "agent_bytes": 0,
+        "app_bytes": 0,
+        "index_bytes": 0
+      },
+      {
+        "date": "2026-12-18",
+        "agent_bytes": 300000,
+        "app_bytes": 4000,
+        "index_bytes": 2000
+      }
+    ],
+    "warnings": []
+  },
+  "worktrees": [
+    {
+      "id": "fixture-feat-x-1a2b",
+      "repo": "fixture",
+      "branch": "feat/x",
+      "path": "/Users/dev/code/fixture-worktrees/feat-x",
+      "is_primary": false,
+      "pr": {
+        "number": 7,
+        "state": "merged"
+      },
+      "status": "flagged",
+      "reap_in_seconds": null,
+      "services": [
+        {
+          "name": "api",
+          "port": 41010,
+          "listening": false,
+          "foreign_listener": false,
+          "last_telemetry_at": null
+        },
+        {
+          "name": "worker",
+          "port": 41011,
+          "listening": false,
+          "foreign_listener": false,
+          "last_telemetry_at": null
+        }
+      ],
+      "last_log_at": null,
+      "requests_last_hour": 0,
+      "errors_last_hour": 0,
+      "agent": {
+        "active": false,
+        "tool": null,
+        "session_id": null
+      },
+      "storage": {
+        "app_log_bytes": 0,
+        "database_bytes": 7700000
+      },
+      "last_activity_at": "2026-12-15T10:00:00.000Z",
+      "warnings": [
+        {
+          "code": "flagged_dirty",
+          "level": "warning",
+          "message": "PR merged but the worktree has uncommitted changes",
+          "link": "/worktrees/fixture-feat-x-1a2b"
+        }
+      ]
+    },
+    {
+      "id": "fixture-main-e205",
+      "repo": "fixture",
+      "branch": "main",
+      "path": "/tmp/devstation-fixture",
+      "is_primary": true,
+      "pr": null,
+      "status": "active",
+      "reap_in_seconds": null,
+      "services": [
+        {
+          "name": "api",
+          "port": 41000,
+          "listening": true,
+          "foreign_listener": false,
+          "last_telemetry_at": "2026-12-18T04:15:59.000Z"
+        },
+        {
+          "name": "worker",
+          "port": 41001,
+          "listening": true,
+          "foreign_listener": false,
+          "last_telemetry_at": null
+        }
+      ],
+      "last_log_at": "2026-12-18T04:15:59.000Z",
+      "requests_last_hour": 2,
+      "errors_last_hour": 1,
+      "agent": {
+        "active": true,
+        "tool": "claude-code",
+        "session_id": "e6a551c0-feac-4778-9ffa-e98f64eec6c2"
+      },
+      "storage": {
+        "app_log_bytes": 4000,
+        "database_bytes": 7800000
+      },
+      "last_activity_at": "2026-12-18T04:16:00.000Z",
+      "warnings": [
+        {
+          "code": "errors_last_hour",
+          "level": "warning",
+          "message": "1 error in the last hour",
+          "link": "/worktrees/fixture-main-e205"
+        }
+      ]
+    }
+  ],
+  "pipeline": {
+    "checks": [
+      {
+        "name": "collector",
+        "ok": true,
+        "checked_at": "2026-12-18T04:20:00.000Z",
+        "detail": null
+      },
+      {
+        "name": "store",
+        "ok": true,
+        "checked_at": "2026-12-18T04:20:00.000Z",
+        "detail": null
+      },
+      {
+        "name": "postgres",
+        "ok": true,
+        "checked_at": "2026-12-18T04:20:00.000Z",
+        "detail": null
+      }
+    ],
+    "last_record": [
+      {
+        "source": "claude-code",
+        "at": "2026-12-18T04:15:01.000Z"
+      },
+      {
+        "source": "codex",
+        "at": "2026-12-18T04:15:38.000Z"
+      },
+      {
+        "source": "app:fixture-main-e205/api",
+        "at": "2026-12-18T04:15:59.000Z"
+      }
+    ],
+    "collector": {
+      "export_failures": 0,
+      "queue_depth": 0
+    },
+    "unassigned_bytes": 0,
+    "indexer": {
+      "checkpoint_at": "2026-12-18T04:19:30.000Z",
+      "lag_seconds": 30
+    },
+    "reaper": {
+      "mode": "report_only",
+      "last_run_at": "2026-12-18T04:00:00.000Z",
+      "last_ok": true
+    },
+    "orphans": {
+      "databases": [],
+      "build_databases": [],
+      "port_blocks": [],
+      "prefixes": []
+    },
+    "disk_free_bytes": 120000000000,
+    "warnings": []
+  }
+}

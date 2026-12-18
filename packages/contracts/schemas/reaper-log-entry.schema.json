@@ -1,0 +1,169 @@
+{
+  "title": "reaper.log line",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "enabled",
+        "report_only",
+        "dry_run"
+      ]
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "reaped",
+        "would_reap",
+        "flagged",
+        "resumed",
+        "orphan_reported",
+        "orphan_dropped",
+        "failed"
+      ]
+    },
+    "worktree": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "repo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "branch": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "head_sha": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "merged",
+                "idle",
+                "manual"
+              ]
+            },
+            {
+              "type": "string",
+              "const": "orphan"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "steps_done": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "worktree_removed",
+          "branch_deleted",
+          "database_dropped",
+          "queue_deleted",
+          "app_prefix_deleted",
+          "ports_freed"
+        ]
+      }
+    },
+    "deleted": {
+      "type": "object",
+      "properties": {
+        "worktree_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "database": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queue_namespace": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "app_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port_base": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "worktree_path",
+        "branch",
+        "database",
+        "queue_namespace",
+        "app_prefix",
+        "port_base"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "at",
+    "mode",
+    "action",
+    "worktree",
+    "repo",
+    "branch",
+    "head_sha",
+    "reason",
+    "steps_done",
+    "deleted",
+    "error"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,67 @@
+{
+  "title": "devstation.json repo manifest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 24,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "default_branch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "services": {
+      "minItems": 1,
+      "maxItems": 10,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 31,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+      }
+    },
+    "commands": {
+      "type": "object",
+      "properties": {
+        "setup": {
+          "type": "string",
+          "minLength": 1
+        },
+        "migrate": {
+          "type": "string",
+          "minLength": 1
+        },
+        "seed": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "migrate",
+        "seed"
+      ],
+      "additionalProperties": false
+    },
+    "template_inputs": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "name",
+    "default_branch",
+    "services",
+    "commands",
+    "template_inputs"
+  ],
+  "additionalProperties": false
+}

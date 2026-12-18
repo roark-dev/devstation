@@ -1,0 +1,67 @@
+{
+  "ports": {
+    "otlp_http": 4318,
+    "otlp_grpc": 4317,
+    "daemon": 4700,
+    "postgres": 5432,
+    "store": 9000,
+    "store_console": 9001
+  },
+  "store": {
+    "endpoint": "http://localhost:9000",
+    "bucket": "devstation-telemetry",
+    "region": "us-east-1",
+    "access_key_id": "devstation",
+    "secret_access_key": "devstation-local-secret",
+    "force_path_style": true
+  },
+  "postgres": {
+    "host": "localhost",
+    "user": "devstation",
+    "password": "devstation"
+  },
+  "collector": {
+    "batch_seconds": 10,
+    "agent_service_patterns": [
+      "^claude-code",
+      "^codex"
+    ]
+  },
+  "retention": {
+    "agent_days": 365,
+    "index_days": 365,
+    "app_days": 14,
+    "tombstone_days": 30
+  },
+  "reaper": {
+    "enabled": false,
+    "idle_hours": 48,
+    "quiet_minutes": 15,
+    "orphan_grace_minutes": 60,
+    "interval_minutes": 60
+  },
+  "jobs": {
+    "indexer_seconds": 30,
+    "health_seconds": 30,
+    "storage_accounting_minutes": 5,
+    "reconcile_minutes": 5,
+    "template_check_minutes": 5
+  },
+  "worktree_ports": {
+    "start": 41000,
+    "end": 41999,
+    "block_size": 10
+  },
+  "warnings": {
+    "bucket_gb": 20,
+    "free_disk_gb": 10,
+    "indexer_lag_minutes": 5,
+    "reaper_stale_hours": 2,
+    "silent_service_minutes": 5
+  },
+  "mcp": {
+    "response_cap_bytes": 51200,
+    "default_window_hours": 24,
+    "max_search_window_days": 7
+  }
+}

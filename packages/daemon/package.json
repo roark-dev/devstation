@@ -1,0 +1,17 @@
+{
+  "name": "@devstation/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "devstationd (daemon) and the devstation CLI. Phase 0 skeleton; Phase 2 wires the track modules in.",
+  "bin": {
+    "devstation": "./bin/devstation",
+    "devstationd": "./bin/devstationd"
+  },
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@devstation/contracts": "workspace:*",
+    "@devstation/store": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}
