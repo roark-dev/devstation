@@ -24,33 +24,38 @@ function attrValues(v: unknown, key: string): unknown[] {
 describe("replayed fixtures", () => {
   it("shift every OTLP time field by the same amount, and only those; event.timestamp follows", async () => {
     const reqs = (["claude-code", "codex"] as const).flatMap((s) => SIGNALS.flatMap((sig) => loadFixture(s, sig)));
+    // Precomputed once: each request's leaves, and the attribute values the rebase may rewrite.
+    const prepared = reqs.map((req) => {
+      const before = new Map(leaves(req));
+      const exempt = new Set(
+        [...before].filter(([p, v]) => p.endsWith("/key") && typeof v === "string" && /^(event\.timestamp|devstation\.)/.test(v)).map(([p]) => p.replace(/\/key$/, "/value/stringValue")),
+      );
+      const stamps = attrValues(req, "event.timestamp").map((t) => Date.parse((t as { stringValue: string }).stringValue));
+      return { req, before, exempt, stamps };
+    });
     await fc.assert(
       fc.property(fc.bigInt({ min: 0n, max: 10n ** 18n }), (shift) => {
-        for (const req of reqs) {
-          const before = new Map(leaves(req));
-          const after = leaves(rebaseRequest(req, shift, "wt-x", "repo-x"));
-          const exempt = new Set(
-            [...before].filter(([p, v]) => p.endsWith("/key") && typeof v === "string" && /^(event\.timestamp|devstation\.)/.test(v)).map(([p]) => p.replace(/\/key$/, "/value/stringValue")),
-          );
-          for (const [p, v] of after) {
+        const wrong: string[] = [];
+        for (const { req, before, exempt, stamps } of prepared) {
+          const out = rebaseRequest(req, shift, "wt-x", "repo-x");
+          for (const [p, v] of leaves(out)) {
             const key = p.split("/").at(-1) ?? "";
             const old = before.get(p);
-            if (TIME_KEYS.has(key) && typeof old === "string" && old !== "0") expect(BigInt(String(v)) - BigInt(old)).toBe(shift);
-            else if (!exempt.has(p)) expect(v, p).toEqual(old);
+            if (TIME_KEYS.has(key) && typeof old === "string" && old !== "0") {
+              if (BigInt(String(v)) - BigInt(old) !== shift) wrong.push(p);
+            } else if (!exempt.has(p) && v !== old) wrong.push(p);
           }
-          const ts = attrValues(req, "event.timestamp");
-          const ts2 = attrValues(rebaseRequest(req, shift, "wt-x", "repo-x"), "event.timestamp");
-          ts.forEach((t, i) => {
-            const a = Date.parse((t as { stringValue: string }).stringValue);
-            const b = Date.parse((ts2[i] as { stringValue: string }).stringValue);
-            expect(b - a).toBe(Number(shift / 1_000_000n));
+          const after = attrValues(out, "event.timestamp").map((t) => Date.parse((t as { stringValue: string }).stringValue));
+          stamps.forEach((a, i) => {
+            if ((after[i] ?? Number.NaN) - a !== Number(shift / 1_000_000n)) wrong.push(`event.timestamp #${i}`);
           });
         }
+        expect(wrong).toEqual([]);
         return Promise.resolve();
       }),
       { numRuns: 20 },
     );
-  });
+  }, 30_000);
 
   it("tag every record with the given worktree and repo, as the shell hook would", async () => {
     await fc.assert(

@@ -7,44 +7,80 @@ the M7 checks, the eval station.
 
 | Phase | State |
 | --- | --- |
-| 0. Contracts, fixtures, fixture app, daemon skeleton, track directories | **Done.** M0 checks pass as automated tests. Contracts approved and frozen by the owner 2026-12-17 |
-| 1. Tracks: Ingest, Worktrees, Read path, UI | In progress. One subagent per track; worktrees at `../workstation-tracks/<track>` on branches `track/<track>` |
-| 2. Integration, `devstation e2e`, database isolation and failure tests | Not started |
+| 0. Contracts, fixtures, fixture app, daemon skeleton, track directories | **Done.** M0 checks pass as automated tests |
+| 1. Tracks: Ingest, Worktrees, Read path, UI | **Done.** Merged into branch `integration` (track tips 44c87d9, c03724c, 6631454, 72289f4) |
+| 2. Integration, `devstation e2e`, database isolation and failure tests | **Done on branch `integration`, awaiting lead review.** Replay e2e, all six isolation tests and all three failure tests pass as automated daemon-level tests. The live e2e did **not** pass (see "Live e2e") |
 
 ## Repo layout
 
-| Path | What | Owner |
-| --- | --- | --- |
-| `packages/contracts` | Zod schemas + helpers (key layout, ids/ports, manifest, env file, config, registry, reaper, index objects, canonical line, OTLP shapes, MCP tools, daemon API, module interfaces, StoreClient), generated JSON Schemas in `schemas/`, examples in `examples/`, recorded fixtures in `fixtures/` | Lead, read-only for tracks |
-| `packages/store` | `S3Store` (AWS SDK, endpoint from config) and `MemoryStore` | Lead, read-only for tracks |
-| `packages/fixture-app` | Zero-dependency service meeting the repo contract (api + worker, Postgres queue, OTLP/JSON export, canonical lines) | Lead |
-| `packages/daemon` | `devstationd` skeleton (config, scheduler, HTTP API from the route table, SSE, audit log, stub modules) and the `devstation` CLI | Lead, Phase 2 |
-| `packages/ingest`, `packages/worktrees`, `packages/read-path`, `packages/ui` | Phase 1 tracks; each has a `README.md` brief | Track agents |
+| Path | What |
+| --- | --- |
+| `packages/contracts` | Zod schemas + helpers, generated JSON Schemas in `schemas/`, examples in `examples/`, recorded fixtures in `fixtures/` |
+| `packages/store` | `S3Store` (AWS SDK, endpoint from config) and `MemoryStore` |
+| `packages/fixture-app` | Zero-dependency service meeting the repo contract |
+| `packages/ingest` | Compose stack (collector, RustFS, Postgres, ElasticMQ), collector routing, retention, `agents setup`, shell hook, LaunchAgent plist, doctor |
+| `packages/worktrees` | Registry, ports, env file, template/clone databases, SQS namespaces, reaper, orphan sweep |
+| `packages/read-path` | Indexer, token normalization, MCP server (HTTP + stdio), storage accounting, activity |
+| `packages/ui` | Web UI (static SPA, `UI_DIST_DIR`), mock daemon for UI tests, Electron shell core |
+| `packages/daemon` | `devstationd` (`src/main.ts`) wiring the three modules; overview/worktree composition (`src/overview.ts`); CLI (`src/cli.ts`, entry `src/cli-main.ts`); `devstation e2e` (`src/e2e.ts`); isolated test station (`src/station.ts`) |
 
 Gates: `pnpm lint` (oxlint + eslint strict type-checked), `pnpm typecheck` (tsc), `pnpm test` (unit), `pnpm test:int`
-(integration, Docker/Postgres/git), `pnpm schemas` regenerates JSON Schemas (a test fails if stale).
-Runtime: Node 24.4 runs `.ts` directly (type stripping), so there is no build step for Node packages.
+(integration: Docker/colima, Postgres, git, installed Chrome), `node packages/contracts/scripts/gen-schemas.ts --check`.
+Runtime: Node 24.4 runs `.ts` directly. The web UI is the only build: `pnpm --filter @devstation/ui build` writes
+`packages/ui/dist/` (gitignored); devstationd serves it at `/` (a placeholder page if it is missing).
 
-## Verified
+## How the daemon is wired
 
-| Check | How |
+- `startDaemon` builds `createIngestModule`, `createWorktreesModule`, `createReadPathModule` from one `ModuleDeps`
+  (config, state dir, `S3Store`, clock, log, notify/emit → the SSE `EventBus`). `devstationd` brings the stack up at
+  start (single-flight, shared with `POST /api/stack/up`), then starts the jobs.
+- Jobs: indexer, health (caches checks, emits `health` + `overview.updated` on change), storage accounting (incremental
+  + daily full), worktree reconcile, template check, reaper (records last run/ok for the overview), retention sweep, and
+  `overview-watch` (every health interval: composes the overview, tracks export-failure / queue / `_unassigned` growth,
+  feeds telemetry times to `worktrees.touch` for idle detection, raises a notification per new warning).
+- `overview` and `worktreeGet` are composed in `src/overview.ts` (pure, unit + property tested). An input that cannot
+  be read (e.g. store down) becomes an `unavailable:<input>` pipeline warning instead of a 500. `storage` gets
+  `database_bytes` from live worktree status. Worktree mutations emit `worktree.updated`.
+- `/mcp` is the read path's handler; `/api/events` is SSE; the UI is served from `@devstation/ui`'s `UI_DIST_DIR`.
+- CLI: every command goes through the daemon API except three that are local by nature: `shell-init` (runs at every
+  shell start), `agents setup` (edits the user's own files under `$HOME`), `e2e` (starts its own isolated station).
+  Added `worktree keep <id> [--hours N | --clear]`.
+
+## Verified (automated, passing)
+
+| Check | Test |
 | --- | --- |
-| M0 "The schema validates the example manifest" | `packages/contracts/test/contracts.test.ts` (DESIGN.md example and fixture-app manifest) |
-| M0 "The fixture app boots from a hand-written env file" | `packages/fixture-app/test/boot.test.ts` (`test/hand-written.env`; also fail-fast, canonical lines, TRACEPARENT) |
-| Env file render matches the DESIGN.md example byte for byte (after the header line) | contracts test |
-| Fixtures are real captures (Claude Code 2.1.352, Codex 0.178.0, fixture app), scrubbed of personal values | `packages/contracts/fixtures/README.md` |
-| Codex honors `OTEL_RESOURCE_ATTRIBUTES` (DESIGN "To verify" 1) | captured resource carries `devstation.worktree` |
-| Codex `input_token_count` includes cached tokens (DESIGN "To verify" 2) | captured: input 15444, cached 15340 |
-| Telemetry settings checked against live docs on 2026-12-17 | code.claude.com monitoring-usage + settings; developers.openai.com codex config-advanced + config-reference |
+| M0 both checks | `packages/contracts/test/contracts.test.ts`, `packages/fixture-app/test/boot.test.ts` |
+| M1 all six | `packages/ingest/test/stack.int.test.ts` (up+doctor, routing within 20 s, agent prefix, `_unassigned`, lifecycle read-back + sweeper, store restart); `lifecycle.int.test.ts`; daemon level: `packages/daemon/test/cli.int.test.ts` "up, then … doctor passes", `failure.int.test.ts` store restart |
+| M2 except logout/login | `packages/worktrees/test/m2.int.test.ts`; daemon level: `isolation.int.test.ts`, `cli.int.test.ts` (adopt, db reset, keep), `e2e.int.test.ts` step 1–2 |
+| M3 | Captured live in Phase 0/1 (fixtures); `packages/ingest/test/agents.int.test.ts` is gated by `DEVSTATION_LIVE_AGENTS=1` and was not re-run in Phase 2 |
+| M4 all seven | `packages/read-path/test/m4.test.ts`, `indexer.test.ts`, `m4-real-bucket.int.test.ts` |
+| M5 all seven | `packages/worktrees/test/m5.int.test.ts`, `dry-run.test.ts`; daemon level: `isolation.int.test.ts` (interrupted reap with a killed devstationd, orphan sweep, stale build, clone cleanup) |
+| M6 four of six | `packages/daemon/test/ui-live.int.test.ts` (Chrome against a real daemon: every screen loads from live data; storage figures equal per-prefix sums; stack lists ports and last log time; stopped collector shows within 60 s); `notify.int.test.ts` + `packages/ui/test/ui.int.test.ts` (flag → notification with the worktree link → shell opens the page, recording host) |
+| `devstation e2e --replay`, all seven steps | `packages/daemon/test/e2e.int.test.ts` (runs `bin/devstation e2e --replay` as a child process) |
+| Six database isolation tests | `packages/daemon/test/isolation.int.test.ts` (child-process devstationd, CLI + API only) |
+| Three failure tests | `packages/daemon/test/failure.int.test.ts` |
+| Overview composition, notifications dedupe, CLI local commands, replay rebasing | `packages/daemon/test/overview.test.ts`, `daemon.test.ts`, `e2e.test.ts` (fast-check) |
 
-Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 unit tests pass.
+## Live e2e
 
-## Pending / not verified
+`devstation e2e` (real `claude -p` and `codex exec`, telemetry passed per command from a temp HOME) was run twice,
+the allowed maximum. **It did not pass.**
+1. Run 1 never started: `cli.ts` ran `main` under top-level await and `e2e.ts → station.ts → cli.ts` deadlocked on it
+   (no agent ran, no tokens). Fixed: the entry moved to `src/cli-main.ts`; `e2e.int.test.ts` now runs the real bin.
+2. Run 2 passed steps 1–3 (both tools ran in the first worktree in 5.9 s) and failed step 4: "codex session has no
+   token totals". Cause: the step checked totals as soon as both sessions were listed, but the tools export in batches
+   and the token-bearing records arrive later. Reproduced without tokens (replay with token exports 8 s late: both
+   sessions first listed with 0/0). Fixed: step 4 waits for both sessions' totals; the replay now always delivers
+   token exports late, so `e2e.int.test.ts` covers this ordering.
+Not re-run because of the two-run cap. Owner: run `devstation e2e` once to confirm.
 
-- Everything in M1–M6 and the e2e, isolation and failure tests (Phases 1–2).
-- DESIGN "To verify": Codex IDE extension and desktop app export with user-level config (needs a manual check);
-  RustFS lifecycle via S3 API (Ingest); OTTL routing on collector 0.167.0 (Ingest); MCP registration steps (Ingest).
-- M2 "daemon running after logout and login" cannot be automated on this machine; it will be reported as manual.
+## Manual / not automatable here
+
+- M2 "daemon running after a logout and login" (LaunchAgent; launchctl is never run by tests).
+- M6 "closing the desktop app does not interrupt collection" and the native notification banner: the Electron
+  shell is not downloaded/run; its core is tested with a recording host.
+- M3 live checks (token-spending, gated).
 
 ## Defaults chosen (DESIGN.md "Defaults to confirm" all taken as listed)
 
@@ -93,6 +129,27 @@ Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 
    is assigned to Ingest, and the check is manual.
 8. **Captured traces inherit `TRACEPARENT`.** `claude -p` and `codex exec` started from inside a Claude Code session
    join that session's trace, so fixture root spans have parents that are not in the fixture.
+9. **`ports.store` / `ports.queue` removed** (contract change). The store and queue ports come only from
+   `store.endpoint` / `queue.endpoint`; a local endpoint makes the stack publish on that endpoint's port. `ports` is
+   strict, so a stale `ports.store` is a config error, not silently ignored.
+10. **`collector.agent_service_patterns` is `[{pattern, tool}]`** (contract change): a pattern can only map to a known
+    tool (`claude-code`, `codex`), so every agent key parses. First match wins. Default `^claude-code`, `^codex`.
+11. **ElasticMQ in the stack** (`IMAGES.elasticmq` 1.6.15): `127.0.0.1:<queue port>`, named volume
+    `elasticmq-data` with queue/message persistence, `user: "0:0"` (the image's user cannot write a fresh named
+    volume), wget `ListQueues` health check; `doctor` has a `queue` check.
+12. **Orphan sweep** ignores app prefixes that are not worktree-id shaped (`_doctor`, `_unassigned`, `_invalid`).
+13. **Examples fixed:** `spend-rollup.json` Codex cost 0.131472 (computed, from code); `overview.json` flagged
+    worktree ports 41020/41021 (clashed with another example worktree).
+14. **Disk free** in the overview is the host filesystem holding the state dir (`statfs`), not the colima VM disk
+    where the named volumes live.
+15. **Notifications:** the daemon notifies each new overview warning once (key: code + link), except those a module
+    already notifies (collector/store down: ingest; new flag and new orphans: reaper).
+16. **`devstation e2e` runs in its own isolated station** (temp state + HOME, free ports, own Compose project,
+    1-s collector batch, 2-s jobs, 5-s indexer settle), never against the user's running station, so it cannot touch
+    real data or the canonical ports.
+17. **Spec gap:** DESIGN's CLI list has no command to install the LaunchAgent. `@devstation/ingest`
+    `installLaunchAgent` writes the plist; loading it (`launchctl bootstrap`) is an owner step.
+
 
 ## Owner decisions
 
@@ -107,9 +164,11 @@ Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 
 | Front-end port slot | Scaffold question; out of scope here |
 | Commits in the primary checkout | Allowed by owner. `.git/claude-allow-primary` opts this repo out of the global `block-primary-checkout-git` hook (opt-out added to the hook, with a test) |
 | `agents setup`, `shell-init`, LaunchAgent on the real HOME | Not done; built and tested against a temp HOME until you say go |
+| Before going live | Free 4317/4318 (Jaeger), 5432 (skill-connector-postgres), 9324 (bookbuilder photo-queue) or point config at other ports/endpoints; `pnpm --filter @devstation/ui build`; `devstation agents setup` + `eval "$(devstation shell-init zsh)"` in `~/.zshrc`; write the plist with `installLaunchAgent({ home })` and `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`; Electron download only if you want the desktop shell; one live `devstation e2e` |
 
 ## How to resume
 
-Read this file, then `packages/*/README.md`. Contracts are frozen after owner OK; change them only via the lead,
-regenerate schemas (`pnpm schemas`) and tell every track. Captures live in gitignored `.capture/`; rebuild fixtures with
-`node packages/contracts/scripts/build-fixtures.ts .capture`.
+Read this file, then `packages/*/README.md`. Branch `integration` holds Phase 2; the lead reviews and merges it.
+Contracts change only via the lead: regenerate schemas (`pnpm schemas`) and examples, update tests. Captures live in
+gitignored `.capture/`; rebuild fixtures with `node packages/contracts/scripts/build-fixtures.ts .capture`.
+Daemon-level int tests start an isolated station each (`src/station.ts`): ~10–30 s with cached images.
