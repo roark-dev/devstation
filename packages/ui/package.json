@@ -3,8 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "Devstation web UI (static SPA in dist/), the mock daemon for development and tests, and the Electron shell.",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:shell": "node scripts/build.ts --shell",
+    "mock": "node scripts/mock.ts",
+    "shell": "node scripts/build.ts --shell && electron shell/dist/main.mjs"
   },
   "dependencies": {
     "@devstation/contracts": "workspace:*",

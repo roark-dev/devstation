@@ -20,6 +20,7 @@ import {
   SpendRollupSchema,
   UI_PATHS,
   defaultConfig,
+  matchPath,
   sessionSummaryKey,
   spendRollupKey,
   type AuditEntry,
@@ -628,11 +629,36 @@ export async function createMock(opts: MockOptions = {}) {
     return { status: 200, body: out.data };
   }
 
+  /** Dispatches a raw HTTP request to the route table (used by the HTTP server and in-process tests). */
+  async function handle(method: string, pathname: string, bodyText: string): Promise<MockResponse> {
+    for (const [name, route] of Object.entries(ROUTES) as [RouteName, (typeof ROUTES)[RouteName]][]) {
+      if (route.method !== method) continue;
+      let params: Record<string, string> | null;
+      try {
+        params = matchPath(route.path, pathname);
+      } catch {
+        return errorResponse(400, "bad_request", "malformed path");
+      }
+      if (params === null) continue;
+      let body: unknown = null;
+      if (method === "POST") {
+        try {
+          body = bodyText.trim() === "" ? {} : (JSON.parse(bodyText) as unknown);
+        } catch (err) {
+          return errorResponse(400, "bad_request", `invalid JSON: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      return invoke(name, params, body);
+    }
+    return errorResponse(404, "not_found", `no route ${method} ${pathname}`);
+  }
+
   return {
     now,
     store,
     registry,
     invoke,
+    handle,
     overview,
     subscribe(fn: (e: ServerEvent) => void): () => void {
       subscribers.add(fn);
