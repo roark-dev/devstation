@@ -38,7 +38,9 @@ Gates: `pnpm lint`, `pnpm typecheck`.
 | Mock daemon + UI on a free port (`--port N` checks N first) | `pnpm --filter @devstation/ui mock` |
 | Flip a health check / raise the flagged notification | `curl -X POST <url>/__mock/health -d '{"name":"collector","ok":false}'`, `curl -X POST <url>/__mock/notify-flagged` |
 | Bundle the Electron shell to `shell/dist/main.mjs` | `pnpm --filter @devstation/ui build:shell` |
-| Run the shell (needs the Electron binary: `pnpm --filter @devstation/ui exec install-electron`, a download) | `pnpm --filter @devstation/ui shell` |
+| Download the Electron binary once (~120 MB zip, checksum-verified; Electron 45 has no postinstall, so no build-script approval) | `pnpm --filter @devstation/ui exec install-electron` |
+| Run the shell (against the mock: `DEVSTATION_URL=<mock url>` in front) | `pnpm --filter @devstation/ui shell` |
+| Undo the `devstation://` registration with macOS (every shell launch registers it) | see STATUS.md, Electron |
 
 The shell finds the daemon at `DEVSTATION_URL`, else `ports.daemon` in `$DEVSTATION_HOME/config.json`, else
 `http://127.0.0.1:4700`.
@@ -47,3 +49,5 @@ Layout: `src/routes.ts` (UI paths, deep links), `src/api.ts` (typed client over 
 `src/screens.ts` (loaders and actions), `src/views.ts` (pure renderers), `src/web/` (browser entry, HTML, CSS),
 `src/mock/` (mock daemon), `src/shell/` (Electron: `core.ts` logic with Electron injected, `main.ts` adapter),
 `src/build.ts` (rolldown). Real-browser checks are in `test/ui.int.test.ts` and drive the installed Google Chrome.
+Real-Electron checks are in `test/electron.int.test.ts`: the bundled shell under the installed Electron, driven by
+Playwright's `_electron` launcher (a window shows on screen while it runs; notifications are recorded, not shown).
