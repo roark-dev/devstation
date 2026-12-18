@@ -7,7 +7,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import {
-  NotImplementedError,
   OrphansSchema,
   appWorktreePrefix,
   templateDatabase,
@@ -133,7 +132,38 @@ export async function sweepOrphans(ctx: Ctx, mode: ReaperMode): Promise<Orphans>
   return orphans;
 }
 
-/** Delete path of the sweep. Built after dry-run and the audit log (milestone 2). */
-function removeOrphans(ctx: Ctx, orphans: Orphans, state: OrphanState): Promise<void> {
-  return Promise.reject(new NotImplementedError(`orphan removal (${orphans.databases.length} in ${ctx.deps.stateDir}, ${Object.keys(state.first_seen).length} seen)`));
+/**
+ * Delete path of the sweep (`enabled` mode only): orphaned `wt_*` databases and port blocks past
+ * their grace period, and leftover template build databases at once.
+ */
+async function removeOrphans(ctx: Ctx, orphans: Orphans, state: OrphanState): Promise<void> {
+  const now = ctx.deps.clock.now().getTime();
+  const graceMs = ctx.deps.config.reaper.orphan_grace_minutes * 60_000;
+  const due = (key: string): boolean => now >= new Date(state.first_seen[key] ?? nowIso(ctx)).getTime() + graceMs;
+
+  for (const db of orphans.databases) {
+    if (now < new Date(db.drop_after).getTime()) continue;
+    // re-check against the registry right before dropping: a create may have registered it since
+    const reg = await ctx.registry.read();
+    if (reg.worktrees.some((w) => w.status !== "reaped" && w.database === db.name)) continue;
+    await ctx.pg.drop(db.name);
+    Reflect.deleteProperty(state.first_seen, `db:${db.name}`);
+    await log(ctx, { mode: "enabled", action: "orphan_dropped", reason: "orphan", deleted: { database: db.name } });
+  }
+  for (const b of orphans.build_databases) {
+    const repo = b.name.replace(/^tpl_/, "").replace(/_build$/, "");
+    if (ctx.building.has(repo) || [...ctx.building].some((r) => r.replaceAll("-", "_") === repo)) continue;
+    await ctx.pg.drop(b.name);
+    Reflect.deleteProperty(state.first_seen, `db:${b.name}`);
+    await log(ctx, { mode: "enabled", action: "orphan_dropped", reason: "orphan", deleted: { database: b.name } });
+  }
+  for (const p of orphans.port_blocks) {
+    if (!due(`port:${p.worktree}`)) continue;
+    await ctx.registry.update((r) => {
+      const e = r.worktrees.find((w) => w.id === p.worktree);
+      if (e?.status === "reaped") e.port_base = null;
+    });
+    Reflect.deleteProperty(state.first_seen, `port:${p.worktree}`);
+    await log(ctx, { mode: "enabled", action: "orphan_dropped", reason: "orphan", worktree: p.worktree, deleted: { port_base: p.port_base } });
+  }
 }
