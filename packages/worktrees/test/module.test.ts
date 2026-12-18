@@ -142,6 +142,15 @@ describe("worktree create / adopt / reconcile", () => {
     expect(run.decisions.find((d) => d.worktree === adopted.id)).toMatchObject({ decision: "flag", flags: ["missing"] });
   });
 
+  it("reconcile follows a branch switch inside a worktree without changing its id", async () => {
+    const s = make();
+    await s.mod.addRepo(s.repo.root);
+    const a = await s.mod.create("fixture", "feat/one");
+    sh(a.path, "checkout", "-q", "-b", "feat/two");
+    await s.mod.reconcile();
+    expect(await s.mod.get(a.id)).toMatchObject({ id: a.id, branch: "feat/two" });
+  });
+
   it("adopt is explicit too, and idempotent", async () => {
     const s = make();
     await s.mod.addRepo(s.repo.root);
@@ -170,6 +179,19 @@ describe("template check", () => {
     expect(await s.mod.templateCheck()).toEqual({ rebuilt: ["fixture"] });
     expect((await s.mod.listRepos())[0]?.template.input_hash).not.toBe(hash1);
     expect(pgOf(s).dbs.get("tpl_fixture")).toMatchObject({ is_template: true });
+  });
+
+  it("a failed rebuild keeps the previous template usable for new worktrees", async () => {
+    let fail = false;
+    const s = make({ adapters: { runCommand: (c) => (fail && c.includes("migrate") ? Promise.reject(new Error("bad migration")) : Promise.resolve()) } });
+    await s.mod.addRepo(s.repo.root);
+    fail = true;
+    commit(s.repo.root, "migrations/002_bad.sql", "nope");
+    expect(await s.mod.templateCheck()).toEqual({ rebuilt: [] });
+    expect((await s.mod.listRepos())[0]?.template).toMatchObject({ status: "failed", last_error: "bad migration" });
+    expect(pgOf(s).dbs.has("tpl_fixture")).toBe(true);
+    const a = await s.mod.create("fixture", "feat/after-fail");
+    expect(pgOf(s).dbs.get(a.database)).toMatchObject({ from: "tpl_fixture" });
   });
 });
 

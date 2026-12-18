@@ -39,8 +39,8 @@ describe("decide (DESIGN Reaper → Decision)", () => {
           expect(facts.pushed).toBe(true);
           expect(facts.primary).toBe(false);
           expect(ctx.defaultBranch).toBe(false);
-          expect(ctx.missing).toBe(false);
           if (!ctx.manual) {
+            expect(ctx.missing).toBe(false);
             expect(facts.kept).toBe(false);
             expect(facts.quiet).toBe(true);
           }
@@ -117,6 +117,12 @@ describe("decide (DESIGN Reaper → Decision)", () => {
 
   it("a missing worktree is flagged, not reaped", () => {
     expect(decide("wt", base({ merged: true }), { ...auto, missing: true })).toMatchObject({ decision: "flag", flags: ["missing"] });
+  });
+
+  it("manual removal of a missing worktree is allowed when its branch is pushed", () => {
+    const manual = { ...auto, manual: true, missing: true };
+    expect(decide("wt", base(), manual)).toMatchObject({ decision: "reap", reason: "manual" });
+    expect(decide("wt", base({ pushed: false }), manual)).toMatchObject({ decision: "flag", flags: ["unpushed"] });
   });
 
   it("manual removal ignores idle, quiet and keep but keeps the work guardrails", () => {

@@ -18,6 +18,7 @@ import {
   type WorktreeEntry,
 } from "@devstation/contracts";
 import { errorMessage, log, nowIso, type Ctx } from "./context.ts";
+import { reapLogged } from "./reaper-log.ts";
 import { branchDelete, branchExists, pathExists, revParse, worktreeList, worktreePrune, worktreeRemove } from "./git.ts";
 
 export interface SequenceResult {
@@ -174,12 +175,16 @@ export async function runSequence(ctx: Ctx, id: string, reason: ReapReason, head
         deleted.port_base = portBase;
         break;
     }
+    // The audit entry goes in before the last step is recorded, so a crash can never leave a
+    // reaped entry without one; a resumed run that finds it already written does not repeat it.
+    if (step === "ports_freed" && !(await reapLogged(ctx.deps.stateDir, id, reap.started_at))) {
+      await log(ctx, { mode: "enabled", action: started.resumed ? "resumed" : "reaped", ...base, steps_done: [...REAP_STEPS], deleted });
+    }
     await ctx.hooks.onStep?.(id, step, "done");
     entry = await record(ctx, id, step);
     await ctx.hooks.onStep?.(id, step, "recorded");
   }
 
-  await log(ctx, { mode: "enabled", action: started.resumed ? "resumed" : "reaped", ...base, steps_done: [...REAP_STEPS], deleted });
   ctx.deps.emit({ type: "worktree.updated", at: nowIso(ctx), id });
   return { done: true, entry, error: null };
 }

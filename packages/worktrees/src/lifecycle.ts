@@ -95,9 +95,9 @@ export async function provision(ctx: Ctx, id: string): Promise<{ entry: Worktree
   let createdDb = false;
   if (!(await ctx.pg.exists(entry.database))) {
     const tpl = templateDatabase(repo.name);
-    if (repo.template.status !== "ready" || !(await ctx.pg.exists(tpl))) {
-      throw new ConflictError(`template ${tpl} for ${repo.name} is not ready (${repo.template.status})`);
-    }
+    // A failed rebuild leaves the previous template in place; new worktrees keep cloning it.
+    if (!(await ctx.pg.exists(tpl))) throw new ConflictError(`template ${tpl} for ${repo.name} is not ready (${repo.template.status})`);
+    if (repo.template.status !== "ready") ctx.deps.log.warn("cloning the previous template; the last rebuild did not finish", { repo: repo.name, status: repo.template.status });
     await ctx.pg.create(entry.database, tpl);
     createdDb = true;
   } else {
@@ -231,7 +231,7 @@ export async function createWorktree(ctx: Ctx, repoName: string, branch: string,
   const reg = await ctx.registry.read();
   const repo = reg.repos.find((r) => r.name === repoName);
   if (repo === undefined) throw new NotFoundError(`repo ${repoName} not found`);
-  if (repo.template.status !== "ready") throw new ConflictError(`template for ${repoName} is not ready (${repo.template.status})`);
+  if (!(await ctx.pg.exists(templateDatabase(repoName)))) throw new ConflictError(`template for ${repoName} is not ready (${repo.template.status})`);
   const target = path.resolve(wtPath ?? defaultWorktreePath(repo, branch));
   if (await pathExists(target)) throw new ConflictError(`${target} already exists`);
   await fs.mkdir(path.dirname(target), { recursive: true });
@@ -263,12 +263,15 @@ export async function reconcile(ctx: Ctx): Promise<{ adopted: string[]; missing:
   const missing: string[] = [];
   for (const repo of (await ctx.registry.read()).repos) {
     let listed: string[];
+    const branchOf = new Map<string, string>();
     try {
       const wts = await worktreeList(repo.root);
       listed = [];
       for (const w of wts) {
         if (w.bare || w.prunable || !(await pathExists(w.path))) continue;
-        listed.push(await fs.realpath(w.path));
+        const real = await fs.realpath(w.path);
+        listed.push(real);
+        if (w.branch !== null) branchOf.set(real, w.branch);
       }
     } catch (err) {
       ctx.deps.log.warn("reconcile: git worktree list failed", { repo: repo.name, error: errorMessage(err) });
@@ -290,6 +293,12 @@ export async function reconcile(ctx: Ctx): Promise<{ adopted: string[]; missing:
       const ids: string[] = [];
       for (const e of r.worktrees) {
         if (e.repo !== repo.name || (e.status !== "active" && e.status !== "flagged")) continue;
+        const branch = branchOf.get(e.path);
+        if (branch !== undefined && branch !== e.branch) {
+          // the id stays: it names the worktree, not the branch
+          e.branch = branch;
+          ids.push(e.id);
+        }
         if (!present.has(e.path)) {
           if (e.missing_since === null) {
             e.missing_since = nowIso(ctx);

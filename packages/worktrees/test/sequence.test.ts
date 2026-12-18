@@ -48,8 +48,10 @@ async function assertReaped(s: Station, e: WorktreeEntry): Promise<void> {
 describe("reap sequence", () => {
   it("finishes from any crash point and is idempotent afterwards (property)", async () => {
     const points = REAP_STEPS.flatMap((step) => (["done", "recorded"] as const).map((phase) => ({ step, phase })));
+    const examples = points.flatMap((p): [typeof p, string][] => [[p, "reap"], [p, "rm"]]);
+    expect(examples).toHaveLength(24);
     await fc.assert(
-      fc.property(fc.constantFrom(...points), fc.constantFrom("reap", "rm"), async ({ step, phase }, via) => {
+      fc.property(fc.constantFrom(...points), fc.constantFrom("reap", "rm"), async ({ step, phase }, via: string) => {
         const s = station({ config: { reaper: { enabled: true } } });
         bases.push(s.base);
         const e = await mergedWorktree(s);
@@ -79,7 +81,8 @@ describe("reap sequence", () => {
         const log = await readReaperLog(s.deps.stateDir, 100);
         expect(log.filter((l) => l.worktree === e.id && (l.action === "reaped" || l.action === "resumed"))).toHaveLength(1);
       }),
-      { numRuns: 16 },
+      // every crash point by both entry routes (numRuns counts the examples), then a few random ones
+      { examples, numRuns: examples.length + 4 },
     );
   }, 120_000);
 
@@ -164,6 +167,31 @@ describe("reap sequence", () => {
     expect(run.reaped).toEqual([]);
     expect((await s.mod.get(e.id)).flags).toContain("facts_changed");
     expect(fs.existsSync(e.path)).toBe(true);
+  });
+
+  it("`worktree rm` removes by hand in report-only mode (the reaper's mode does not gate an explicit request)", async () => {
+    const s = station();
+    bases.push(s.base);
+    expect(s.deps.config.reaper.enabled).toBe(false);
+    await s.mod.addRepo(s.repo.root);
+    const e = await s.mod.create("fixture", "feat/manual", `${s.base}/wt/manual`);
+    const res = await s.mod.remove(e.id, { dryRun: false });
+    expect(res).toMatchObject({ removed: true, decision: { reason: "manual" }, entry: { status: "reaped" } });
+    expect(branches(s)).toContain("feat/manual");
+    expect((await s.mod.reaperLog(1))[0]).toMatchObject({ action: "reaped", reason: "manual" });
+  });
+
+  it("`worktree rm` finishes a worktree whose directory was deleted by hand", async () => {
+    const s = station();
+    bases.push(s.base);
+    await s.mod.addRepo(s.repo.root);
+    const e = await s.mod.create("fixture", "feat/gone", `${s.base}/wt/gone`);
+    fs.rmSync(e.path, { recursive: true });
+    expect((await s.mod.reconcile()).missing).toEqual([e.id]);
+    const res = await s.mod.remove(e.id, { dryRun: false });
+    expect(res.removed).toBe(true);
+    expect((s.adapters.pg as FakePg).dbs.has(e.database)).toBe(false);
+    expect(sh(s.repo.root, "worktree", "list", "--porcelain")).not.toContain(e.path);
   });
 
   it("refuses the primary checkout", async () => {

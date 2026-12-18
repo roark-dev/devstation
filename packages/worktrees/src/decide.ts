@@ -10,7 +10,7 @@
  * Choices beyond the table (noted in the track report):
  * - An idle worktree also waits until quiet (nothing listening on its ports).
  * - A worktree checked out on the repo's default branch is never reaped, like the primary.
- * - A worktree whose path is gone is flagged `missing` rather than reaped.
+ * - A worktree whose path is gone is flagged `missing` rather than reaped (`worktree rm` can still remove it).
  * - Manual removal (`worktree rm`) ignores idle, quiet and keep, but keeps every work guardrail.
  */
 import type { FlagReason, ReapDecision, ReapDecisionKind, ReapFacts, ReapReason } from "@devstation/contracts";
@@ -37,7 +37,7 @@ export function decide(worktree: string, facts: ReapFacts, ctx: DecideContext): 
 
   if (facts.primary) return out("never", null, "primary checkout is never reaped");
   if (ctx.defaultBranch) return out("never", null, "worktree is on the default branch, which is never reaped");
-  if (ctx.missing) return out("flag", null, "worktree path is missing; remove it by hand with `devstation worktree rm`", ["missing"]);
+  if (ctx.missing && !ctx.manual) return out("flag", null, "worktree path is missing; remove it by hand with `devstation worktree rm`", ["missing"]);
 
   const flags: FlagReason[] = [];
   if (!facts.clean) flags.push("dirty");
