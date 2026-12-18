@@ -1,0 +1,139 @@
+/**
+ * Orphan sweep (DESIGN.md "Orphan sweep"). The registry is the source of truth; anything it does
+ * not account for is reported at once. First sightings persist in `orphans.json` in the state
+ * directory so the grace period survives restarts.
+ */
+import fs from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import {
+  NotImplementedError,
+  OrphansSchema,
+  appWorktreePrefix,
+  templateDatabase,
+  type Orphans,
+  type Registry,
+} from "@devstation/contracts";
+import { log, nowIso, type Ctx } from "./context.ts";
+import { isNotFound, writeAtomic } from "./registry.ts";
+import type { ReaperMode } from "./reaper.ts";
+
+export const ORPHAN_STATE_FILE = "orphans.json";
+
+const OrphanStateSchema = z.object({ first_seen: z.record(z.string(), z.string()) });
+type OrphanState = z.infer<typeof OrphanStateSchema>;
+
+function statePath(ctx: Ctx): string {
+  return path.join(ctx.deps.stateDir, ORPHAN_STATE_FILE);
+}
+
+async function readState(ctx: Ctx): Promise<OrphanState> {
+  try {
+    return OrphanStateSchema.parse(JSON.parse(await fs.readFile(statePath(ctx), "utf8")));
+  } catch (err) {
+    if (isNotFound(err)) return { first_seen: {} };
+    throw err;
+  }
+}
+
+const BUILD_DB = /^tpl_[a-z0-9_]+_build$/;
+
+/** What exists that the registry does not account for, with each item's state key. */
+export async function scanOrphans(ctx: Ctx, reg: Registry): Promise<{ dbs: string[]; builds: string[]; ports: { port_base: number; worktree: string }[]; prefixes: { prefix: string; bytes: number }[] }> {
+  const live = reg.worktrees.filter((w) => w.status !== "reaped");
+  const accounted = new Set(live.map((w) => w.database));
+  const templates = new Set(reg.repos.map((r) => templateDatabase(r.name)));
+  const building = new Set([...ctx.building].map((r) => `${templateDatabase(r)}_build`));
+  const all = await ctx.pg.databases();
+  const dbs = all.map((d) => d.name).filter((n) => n.startsWith("wt_") && !accounted.has(n));
+  const builds = all.map((d) => d.name).filter((n) => BUILD_DB.test(n) && !templates.has(n) && !building.has(n));
+  const ports = reg.worktrees
+    .filter((w) => w.status === "reaped" && w.port_base !== null)
+    .map((w) => ({ port_base: w.port_base ?? 0, worktree: w.id }));
+  const livePrefixes = new Set(live.map((w) => appWorktreePrefix(w.id)));
+  const sizes = new Map<string, number>();
+  for (const o of await ctx.deps.store.list("app/")) {
+    const seg = o.key.split("/")[1];
+    if (seg === undefined || seg === "" || seg === "_unassigned") continue;
+    const prefix = `app/${seg}/`;
+    if (livePrefixes.has(prefix)) continue;
+    sizes.set(prefix, (sizes.get(prefix) ?? 0) + o.size);
+  }
+  const prefixes = [...sizes].map(([prefix, bytes]) => ({ prefix, bytes })).toSorted((a, b) => a.prefix.localeCompare(b.prefix));
+  return { dbs, builds, ports, prefixes };
+}
+
+/** Current orphans without changing anything. */
+export async function findOrphans(ctx: Ctx): Promise<Orphans> {
+  const reg = await ctx.registry.read();
+  const state = await readState(ctx);
+  return toOrphans(ctx, await scanOrphans(ctx, reg), state);
+}
+
+function toOrphans(ctx: Ctx, scan: Awaited<ReturnType<typeof scanOrphans>>, state: OrphanState): Orphans {
+  const now = nowIso(ctx);
+  const graceMs = ctx.deps.config.reaper.orphan_grace_minutes * 60_000;
+  const seen = (k: string): string => state.first_seen[k] ?? now;
+  return OrphansSchema.parse({
+    databases: scan.dbs.map((name) => ({
+      name,
+      first_seen_at: seen(`db:${name}`),
+      drop_after: new Date(new Date(seen(`db:${name}`)).getTime() + graceMs).toISOString(),
+    })),
+    build_databases: scan.builds.map((name) => ({ name, first_seen_at: seen(`db:${name}`) })),
+    port_blocks: scan.ports,
+    prefixes: scan.prefixes,
+  });
+}
+
+/**
+ * Reports new orphans (log + notification) and, in `enabled` mode, removes orphaned databases and
+ * port blocks once their grace period has passed, and leftover template build databases at once.
+ * Unregistered `app/` prefixes are only reported. `dry_run` changes nothing.
+ */
+export async function sweepOrphans(ctx: Ctx, mode: ReaperMode): Promise<Orphans> {
+  const reg = await ctx.registry.read();
+  const scan = await scanOrphans(ctx, reg);
+  const state = await readState(ctx);
+  const orphans = toOrphans(ctx, scan, state);
+  if (mode === "dry_run") return orphans;
+
+  const now = nowIso(ctx);
+  const keys = [
+    ...scan.dbs.map((n) => `db:${n}`),
+    ...scan.builds.map((n) => `db:${n}`),
+    ...scan.ports.map((p) => `port:${p.worktree}`),
+    ...scan.prefixes.map((p) => `prefix:${p.prefix}`),
+  ];
+  const next: OrphanState = { first_seen: {} };
+  const fresh: string[] = [];
+  for (const k of keys) {
+    const seen = state.first_seen[k];
+    next.first_seen[k] = seen ?? now;
+    if (seen === undefined) fresh.push(k);
+  }
+  for (const k of fresh) {
+    const [kind, ...rest] = k.split(":");
+    const name = rest.join(":");
+    await log(ctx, {
+      mode,
+      action: "orphan_reported",
+      reason: "orphan",
+      worktree: kind === "port" ? name : null,
+      deleted: {},
+      error: `orphan ${kind ?? "?"}: ${name}`,
+    });
+  }
+  if (fresh.length > 0) {
+    ctx.deps.notify({ level: "warning", title: `${fresh.length} orphan(s) found`, body: fresh.join(", "), link: "/" });
+  }
+
+  if (mode === "enabled") await removeOrphans(ctx, orphans, next);
+  await writeAtomic(statePath(ctx), `${JSON.stringify(next, null, 2)}\n`);
+  return orphans;
+}
+
+/** Delete path of the sweep. Built after dry-run and the audit log (milestone 2). */
+function removeOrphans(ctx: Ctx, orphans: Orphans, state: OrphanState): Promise<void> {
+  return Promise.reject(new NotImplementedError(`orphan removal (${orphans.databases.length} in ${ctx.deps.stateDir}, ${Object.keys(state.first_seen).length} seen)`));
+}
