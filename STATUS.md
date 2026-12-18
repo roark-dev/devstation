@@ -166,6 +166,46 @@ Not re-run because of the two-run cap. Owner: run `devstation e2e` once to confi
 | `agents setup`, `shell-init`, LaunchAgent on the real HOME | Not done; built and tested against a temp HOME until you say go |
 | Before going live | Free 4317/4318 (Jaeger), 5432 (skill-connector-postgres), 9324 (bookbuilder photo-queue) or point config at other ports/endpoints; `pnpm --filter @devstation/ui build`; `devstation agents setup` + `eval "$(devstation shell-init zsh)"` in `~/.zshrc`; write the plist with `installLaunchAgent({ home })` and `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`; Electron download only if you want the desktop shell; one live `devstation e2e` |
 
+## Electron (desktop shell, M6)
+
+Decisions:
+- **Electron 45.8.1** (`packages/ui` devDependency, already in the lockfile). Published 2026-12-17 04:34 UTC, so it
+  passes pnpm's `minimumReleaseAge`; 45.8.2 (2026-12-18) was too new. No `minimumReleaseAgeExclude`, no `allowBuilds`.
+- **Binary via the package's own `install-electron` bin**, not a postinstall: Electron 45 ships no install script
+  (nothing for pnpm to approve); `require("electron")` also downloads it lazily if missing. One-time:
+  `pnpm --filter @devstation/ui exec install-electron` (zip cached in `~/Library/Caches/electron`, checked against the
+  package's `checksums.json`; unpacked into `node_modules`, ~260 MB). Each fresh `node_modules` needs it again.
+
+Verified by `packages/ui/test/electron.int.test.ts` (real Electron, Playwright `_electron`, mock daemon on port 0):
+- The window loads the overview from the daemon (no page errors).
+- `devstation://` links: macOS `open-url` and a second launch (single-instance lock) open the matching page.
+- A flagged worktree's notification, clicked after the window was closed, opens a window on that worktree's page.
+- Closing the window keeps the app running; the dock `activate` reopens the overview.
+- Quitting: every Electron process (main and helpers) exits, the shell's event streams close, the daemon keeps
+  serving `/api/health` and streaming `/api/events`.
+- The app is the default `devstation://` handler afterwards (`app.isDefaultProtocolClient`).
+
+Not verified: the macOS notification banner itself (tests record the shell's real `Notification` objects and fire
+their `click`; an unsigned Electron's banner and permission prompt were not checked); a real click from Finder or a
+browser on a `devstation://` link; the dock icon (the stock Electron icon and name show).
+
+Protocol registration: every shell launch, tests included, calls `setAsDefaultProtocolClient("devstation")` (owner
+approved). On macOS that maps `devstation://` to bundle id `com.github.electron`, i.e. the unpackaged `Electron.app`
+in this checkout's `node_modules`. While the shell runs, links reach it; when it is not running, macOS opens bare
+Electron (its default app), not the shell. To undo:
+
+```sh
+printf '%s\n' 'const { app } = require("electron");' \
+  'app.whenReady().then(() => { console.log(app.removeAsDefaultProtocolClient("devstation")); app.quit(); });' > /tmp/unregister.cjs
+pnpm --filter @devstation/ui exec electron --user-data-dir=/tmp/unregister-ud /tmp/unregister.cjs   # prints true
+```
+
+Electron then sets the scheme's handler to "None" (checked: `NSWorkspace URLForApplicationToOpenURL` returns nil).
+
+A run without `--user-data-dir` keeps Chromium state in `~/Library/Application Support/Electron` (the app is unnamed);
+the tests pass a private temp dir. Note `pnpm … shell -- --flag` forwards the `--`, after which Chromium ignores
+switches.
+
 ## How to resume
 
 Read this file, then `packages/*/README.md`. Branch `integration` holds Phase 2; the lead reviews and merges it.
