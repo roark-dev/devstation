@@ -5,7 +5,8 @@
   "type": "module",
   "description": "Devstation web UI (static SPA in dist/), the mock daemon for development and tests, and the Electron shell.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./build": "./src/build.ts"
   },
   "scripts": {
     "build": "node scripts/build.ts",

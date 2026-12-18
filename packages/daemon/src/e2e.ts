@@ -93,6 +93,16 @@ function appEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+/** Runs `node <args>` in a worktree as its repo commands run: env from the worktree's env file only. */
+export function runNode(cwd: string, args: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, args, { cwd, env: appEnv(), timeout: 60_000 }, (err, stdout, stderr) => {
+      if (err === null) resolve(`${stdout}${stderr}`);
+      else reject(new Error(`node ${args.join(" ")} in ${cwd}: ${stderr.trim() || err.message}`));
+    });
+  });
+}
+
 export function startApp(cwd: string, service: "api" | "worker"): ChildProcess {
   return spawn(process.execPath, [`src/${service}.ts`], { cwd, env: appEnv(), stdio: ["ignore", "ignore", "pipe"] });
 }
@@ -136,11 +146,11 @@ function check(cond: boolean, message: string): asserts cond {
   if (!cond) throw new Error(message);
 }
 
-function envOf(wt: WorktreeEntry): Record<string, string> {
+export function envOf(wt: WorktreeEntry): Record<string, string> {
   return parseEnvFile(fs.readFileSync(path.join(wt.path, ENV_FILE_NAME), "utf8"));
 }
 
-async function getJson(url: string): Promise<unknown> {
+export async function getJson(url: string): Promise<unknown> {
   const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
   if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
   return res.json();

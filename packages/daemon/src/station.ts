@@ -114,6 +114,8 @@ export interface Station {
   killDaemon(): Promise<void>;
   /** Child mode: starts the daemon again on the same state dir and waits for it to answer. */
   startDaemonAgain(env?: Record<string, string>): Promise<void>;
+  /** Waits until the stack reports every service healthy (child mode brings it up at start). */
+  waitReady(timeoutMs?: number): Promise<void>;
   /** `docker compose stop|start <service>` on this station's own project. */
   compose(args: readonly string[]): Promise<void>;
   teardown(): Promise<void>;
@@ -166,7 +168,9 @@ export async function startStation(opts: StationOptions = {}): Promise<Station> 
   const childEnv = (env: Record<string, string> = {}): NodeJS.ProcessEnv => {
     const e: NodeJS.ProcessEnv = {};
     for (const [k, v] of Object.entries(process.env)) if (!/^(?:OTEL_|DEVSTATION_|PORT_|GIT_)/.test(k) && k !== "DATABASE_URL" && k !== "TRACEPARENT") e[k] = v;
-    return { ...e, HOME: home, DEVSTATION_HOME: stateDir, DEVSTATION_COMPOSE_PROJECT: project, ...opts.child?.env, ...env };
+    // The temp HOME hides the user's Docker CLI config (compose plugin, colima context): point at it, read-only.
+    const dockerConfig = process.env.DOCKER_CONFIG ?? path.join(os.homedir(), ".docker");
+    return { ...e, HOME: home, DOCKER_CONFIG: dockerConfig, DEVSTATION_HOME: stateDir, DEVSTATION_COMPOSE_PROJECT: project, ...opts.child?.env, ...env };
   };
   const keep = (b: Buffer): void => {
     for (const l of b.toString("utf8").split("\n")) if (l !== "") childLog.push(l);
@@ -257,6 +261,22 @@ export async function startStation(opts: StationOptions = {}): Promise<Station> 
     },
     killDaemon,
     startDaemonAgain: (env) => launch(env),
+    async waitReady(timeoutMs = 180_000) {
+      let last = "";
+      try {
+        await waitUntil(
+          "the stack to come up",
+          async () => {
+            const st = await s.api("stackStatus");
+            last = JSON.stringify(st);
+            return st.running && st.services.every((x) => x.ok);
+          },
+          timeoutMs,
+        );
+      } catch (err) {
+        throw new Error(`${err instanceof Error ? err.message : String(err)}\nlast status: ${last}\ndaemon log:\n${childLog.slice(-25).join("\n")}`, { cause: err });
+      }
+    },
     async compose(args) {
       const r = await execFileRunner("docker", ["compose", "-p", project, ...args], { timeoutMs: 120_000 });
       if (r.code !== 0) throw new Error(`docker compose ${args.join(" ")}: ${r.stderr.trim()}`);

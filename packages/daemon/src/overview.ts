@@ -192,8 +192,11 @@ export function composeWorktreeDetail(
 
 const keyOf = (w: Warning): string => `${w.code}|${w.link ?? ""}`;
 
-/** Ingest's health job already notifies these when they go down. */
-const NOTIFIED_BY_INGEST = new Set(["check_failed:collector", "check_failed:store"]);
+/**
+ * Warnings their module already notifies: ingest's health job (collector and store going down) and
+ * the reaper (a newly flagged worktree, new orphans).
+ */
+const NOTIFIED_BY_MODULES = new Set(["check_failed:collector", "check_failed:store", "flagged", "orphans"]);
 
 /**
  * Warnings to raise as desktop notifications (DESIGN.md: "A warning on any panel also raises a
@@ -203,7 +206,7 @@ const NOTIFIED_BY_INGEST = new Set(["check_failed:collector", "check_failed:stor
 export function notifiableWarnings(o: Overview, seen: Set<string>): Warning[] {
   const all = [...o.storage.warnings, ...o.pipeline.warnings, ...o.worktrees.flatMap((r) => r.warnings)];
   const current = new Set(all.map(keyOf));
-  const fresh = all.filter((w) => !seen.has(keyOf(w)) && !NOTIFIED_BY_INGEST.has(w.code));
+  const fresh = all.filter((w) => !seen.has(keyOf(w)) && !NOTIFIED_BY_MODULES.has(w.code));
   const unique = fresh.filter((w, idx) => fresh.findIndex((x) => keyOf(x) === keyOf(w)) === idx);
   seen.clear();
   for (const k of current) seen.add(k);

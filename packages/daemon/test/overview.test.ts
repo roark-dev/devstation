@@ -233,22 +233,25 @@ describe("composeWorktreeDetail", () => {
 });
 
 describe("notifiableWarnings", () => {
-  it("notifies each new warning once, again after it clears and returns, and leaves collector and store checks to ingest", () => {
+  it("notifies each new warning once, again after it clears and returns; leaves to the modules what they already notify", () => {
     const seen = new Set<string>();
     const a = entry("a-main-0001", { status: "flagged", flags: ["dirty"] });
     const flagged = composeOverview(
       inputs({
         live: [live(a, { warnings: [{ code: "flagged", level: "warning", message: "flagged: dirty", link: "/worktrees/a-main-0001" }] })],
-        checks: okChecks.map((c) => ({ ...c, ok: c.name === "postgres" })),
+        checks: okChecks.map((c) => ({ ...c, ok: false })),
+        orphans: { databases: [{ name: "wt_x", first_seen_at: iso(0), drop_after: iso(0) }], build_databases: [], port_blocks: [], prefixes: [], queues: [] },
       }),
     );
+    expect(flagged.worktrees[0]?.warnings.map((w) => w.code)).toContain("flagged");
     const first = notifiableWarnings(flagged, seen);
-    // collector and store are down too, but ingest's health check already notified those
-    expect(first.map((w) => w.code)).toEqual(["flagged"]);
-    expect(first[0]?.link).toBe("/worktrees/a-main-0001");
+    // ingest's health job notifies collector and store; the reaper notifies a new flag and new orphans
+    const codes = first.map((w) => w.code);
+    expect(codes).toContain("check_failed:postgres");
+    expect(codes.filter((c) => ["flagged", "orphans", "check_failed:collector", "check_failed:store"].includes(c))).toEqual([]);
     expect(notifiableWarnings(flagged, seen)).toEqual([]);
     notifiableWarnings(composeOverview(inputs()), seen);
-    expect(notifiableWarnings(flagged, seen).map((w) => w.code)).toEqual(["flagged"]);
+    expect(notifiableWarnings(flagged, seen).map((w) => w.code)).toContain("check_failed:postgres");
   });
 
   it("notifies a failed Postgres check (ingest only notifies collector and store)", () => {
