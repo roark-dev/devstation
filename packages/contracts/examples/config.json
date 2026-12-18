@@ -5,7 +5,8 @@
     "daemon": 4700,
     "postgres": 5432,
     "store": 9000,
-    "store_console": 9001
+    "store_console": 9001,
+    "queue": 9324
   },
   "store": {
     "endpoint": "http://localhost:9000",
@@ -14,6 +15,12 @@
     "access_key_id": "devstation",
     "secret_access_key": "devstation-local-secret",
     "force_path_style": true
+  },
+  "queue": {
+    "endpoint": "http://localhost:9324",
+    "region": "us-east-1",
+    "access_key_id": "local",
+    "secret_access_key": "local"
   },
   "postgres": {
     "host": "localhost",

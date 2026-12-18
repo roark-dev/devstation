@@ -76,3 +76,27 @@ export function portVar(service: string): string {
 export function servicePorts(services: readonly string[], portBase: number): Record<string, number> {
   return Object.fromEntries(services.map((s, i) => [s, portBase + i]));
 }
+
+/**
+ * Queue isolation for a broker queue (SQS; ElasticMQ locally). Reference: bookbuilder ADR 0007.
+ * One shared ElasticMQ serves every worktree; a worktree's queues are named `<namespace>_<local name>`.
+ * Worktree ids never contain `_`, so one worktree's prefix never matches another worktree's queues.
+ * The reaper deletes every queue whose name starts with `queueNamePrefix(namespace)`.
+ */
+export const QUEUE_LOCAL_NAME_PATTERN = /^[a-z0-9-]{1,31}$/;
+
+export function queueNamespace(id: string): string {
+  return id;
+}
+
+export function queueNamePrefix(namespace: string): string {
+  return `${namespace}_`;
+}
+
+/** Full SQS queue name for one of a worktree's queues, e.g. `photo-jobs`. At most 80 chars. */
+export function queueName(namespace: string, localName: string): string {
+  if (!QUEUE_LOCAL_NAME_PATTERN.test(localName)) {
+    throw new RangeError(`queue name ${JSON.stringify(localName)}: lowercase letters, digits and hyphens, at most 31 chars`);
+  }
+  return queueNamePrefix(namespace) + localName;
+}

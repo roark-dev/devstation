@@ -49,6 +49,11 @@ export const OrphansSchema = z.object({
   build_databases: z.array(z.object({ name: z.string(), first_seen_at: isoTime })),
   port_blocks: z.array(z.object({ port_base: z.number().int(), worktree: z.string() })),
   prefixes: z.array(z.object({ prefix: z.string(), bytes: z.number().nonnegative().nullable() })),
+  /**
+   * SQS queues named `<namespace>_...` whose namespace has no active registry entry. Report only:
+   * the shared ElasticMQ may also hold queues that devstation did not create.
+   */
+  queues: z.array(z.object({ name: z.string(), namespace: z.string() })).default([]),
 });
 export type Orphans = z.infer<typeof OrphansSchema>;
 

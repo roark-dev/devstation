@@ -29,9 +29,13 @@ export const EnvFileSchema = z
     OTEL_EXPORTER_OTLP_PROTOCOL: z.literal(OTLP_PROTOCOL),
     OTEL_RESOURCE_ATTRIBUTES: z.string().regex(/^devstation\.worktree=[a-z0-9-]+,devstation\.repo=[a-z0-9-]+$/),
     DEVSTATION_QUEUE_NAMESPACE: z.string().regex(/^[a-z0-9_:-]+$/).optional(),
+    DEVSTATION_QUEUE_ENDPOINT: z.url().optional(),
   })
   .catchall(z.string())
   .superRefine((vars, ctx) => {
+    if ((vars.DEVSTATION_QUEUE_NAMESPACE === undefined) !== (vars.DEVSTATION_QUEUE_ENDPOINT === undefined)) {
+      ctx.addIssue({ code: "custom", path: ["DEVSTATION_QUEUE_ENDPOINT"], message: "queue namespace and endpoint come together" });
+    }
     for (const k of Object.keys(vars)) {
       if (k.startsWith("PORT_") && !/^\d{1,5}$/.test(vars[k] ?? "")) {
         ctx.addIssue({ code: "custom", path: [k], message: "port variables are integers" });
@@ -48,7 +52,9 @@ export interface EnvFileInput {
   portBase: number;
   databaseUrl: string;
   otlpEndpoint: string;
+  /** Set only for a repo whose manifest says `queue: "sqs"`; then `queueEndpoint` is required too. */
   queueNamespace?: string | null;
+  queueEndpoint?: string | null;
 }
 
 export function resourceAttributes(worktree: string, repo: string): string {
@@ -66,7 +72,10 @@ export function envFileVars(input: EnvFileInput): [string, string][] {
     ["OTEL_EXPORTER_OTLP_PROTOCOL", OTLP_PROTOCOL],
     ["OTEL_RESOURCE_ATTRIBUTES", resourceAttributes(input.worktree, input.repo)],
   ];
-  if (input.queueNamespace) vars.push(["DEVSTATION_QUEUE_NAMESPACE", input.queueNamespace]);
+  if (input.queueNamespace) {
+    if (!input.queueEndpoint) throw new RangeError("a queue namespace needs the queue endpoint");
+    vars.push(["DEVSTATION_QUEUE_NAMESPACE", input.queueNamespace], ["DEVSTATION_QUEUE_ENDPOINT", input.queueEndpoint]);
+  }
   return vars;
 }
 
