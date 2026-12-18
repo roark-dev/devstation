@@ -50,6 +50,13 @@ describe("rebaseTimes", () => {
     const out = rebaseTimes({ a: "2026-12-18T04:20:00.000Z", b: ["2026-12-17"], c: "hello", d: 4 }, 86_400_000);
     expect(out).toEqual({ a: "2026-12-19T04:20:00.000Z", b: ["2026-12-18"], c: "hello", d: 4 });
   });
+
+  it("keeps the example's date on the same day as the example's now, at any time of day", () => {
+    const day = EXAMPLE_NOW.slice(0, 10);
+    fc.assert(
+      fc.property(fc.integer({ min: -400 * 86_400_000, max: 400 * 86_400_000 }), (shift) => rebaseTimes(day, shift) === rebaseTimes(EXAMPLE_NOW, shift).slice(0, 10)),
+    );
+  });
 });
 
 // A request body per POST route that the contract accepts.

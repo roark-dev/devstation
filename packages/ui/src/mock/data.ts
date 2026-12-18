@@ -54,12 +54,17 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2}
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;
 
-/** Shifts every ISO time by `shiftMs` and every ISO date by the whole days in it. */
+/**
+ * Shifts every ISO time by `shiftMs`, and every ISO date by the number of calendar days (UTC)
+ * that `shiftMs` moves EXAMPLE_NOW, so the examples' dates stay on the same day as their times.
+ */
 export function rebaseTimes<T>(value: T, shiftMs: number): T {
+  const anchor = new Date(EXAMPLE_NOW).getTime();
+  const dayShift = Math.floor((anchor + shiftMs) / DAY_MS) - Math.floor(anchor / DAY_MS);
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") {
       if (ISO_TIME.test(v)) return new Date(new Date(v).getTime() + shiftMs).toISOString();
-      if (ISO_DATE.test(v)) return new Date(new Date(`${v}T00:00:00Z`).getTime() + Math.round(shiftMs / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
+      if (ISO_DATE.test(v)) return new Date(new Date(`${v}T00:00:00Z`).getTime() + dayShift * DAY_MS).toISOString().slice(0, 10);
       return v;
     }
     if (Array.isArray(v)) return v.map(walk);
