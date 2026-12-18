@@ -1,0 +1,104 @@
+/**
+ * Client routes. Paths come from the contract's UI_PATHS; parsing is the inverse, so every
+ * stable URL (and `devstation://<path>` deep link) maps to exactly one screen.
+ */
+import { UI_PATHS, matchPath } from "@devstation/contracts";
+
+export type UiRoute =
+  | { screen: "overview" | "sessions" | "appLogs" | "spend" | "system" | "review" }
+  | { screen: "worktree" | "session" | "trace"; id: string }
+  | { screen: "not_found"; path: string };
+
+export function uiPathOf(r: UiRoute): string {
+  switch (r.screen) {
+    case "overview":
+      return UI_PATHS.overview;
+    case "sessions":
+      return UI_PATHS.sessions;
+    case "appLogs":
+      return UI_PATHS.appLogs;
+    case "spend":
+      return UI_PATHS.spend;
+    case "system":
+      return UI_PATHS.system;
+    case "review":
+      return UI_PATHS.review;
+    case "worktree":
+      return UI_PATHS.worktree(r.id);
+    case "session":
+      return UI_PATHS.session(r.id);
+    case "trace":
+      return UI_PATHS.trace(r.id);
+    case "not_found":
+      return r.path;
+  }
+}
+
+const STATIC: Record<string, UiRoute> = {
+  [UI_PATHS.overview]: { screen: "overview" },
+  [UI_PATHS.sessions]: { screen: "sessions" },
+  [UI_PATHS.appLogs]: { screen: "appLogs" },
+  [UI_PATHS.spend]: { screen: "spend" },
+  [UI_PATHS.system]: { screen: "system" },
+  [UI_PATHS.review]: { screen: "review" },
+};
+
+/** `UI_PATHS.worktree` etc. encode their argument, so build the `:id` pattern from a placeholder. */
+function patternOf(fn: (id: string) => string): string {
+  return fn("~").replace(/~$/, ":id");
+}
+
+const WITH_ID: { pattern: string; screen: "worktree" | "session" | "trace" }[] = [
+  { pattern: patternOf(UI_PATHS.worktree), screen: "worktree" },
+  { pattern: patternOf(UI_PATHS.session), screen: "session" },
+  { pattern: patternOf(UI_PATHS.trace), screen: "trace" },
+];
+
+function safeMatch(pattern: string, path: string): Record<string, string> | null {
+  try {
+    return matchPath(pattern, path);
+  } catch {
+    return null; // malformed percent-encoding
+  }
+}
+
+/** Parses a URL pathname (without query) into a route. */
+export function parseUiPath(pathname: string): UiRoute {
+  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  const s = STATIC[path];
+  if (s !== undefined) return s;
+  for (const { pattern, screen } of WITH_ID) {
+    const id = safeMatch(pattern, path)?.id;
+    if (id !== undefined && id !== "") return { screen, id };
+  }
+  return { screen: "not_found", path: pathname };
+}
+
+export const DEEP_LINK_SCHEME = "devstation:";
+
+/**
+ * `devstation://worktrees/<id>` (or `devstation:///worktrees/<id>`) to the UI path
+ * `/worktrees/<id>`, keeping any query. Null for other schemes or unknown paths.
+ */
+export function parseDeepLink(url: string): string | null {
+  if (!url.toLowerCase().startsWith(DEEP_LINK_SCHEME)) return null;
+  let rest = url.slice(DEEP_LINK_SCHEME.length).replace(/^\/+/, "");
+  const hash = rest.indexOf("#");
+  if (hash >= 0) rest = rest.slice(0, hash);
+  const q = rest.indexOf("?");
+  const pathname = `/${q >= 0 ? rest.slice(0, q) : rest}`;
+  const query = q >= 0 ? rest.slice(q) : "";
+  if (parseUiPath(pathname).screen === "not_found") return null;
+  return pathname + query;
+}
+
+/** Navigation: six screens plus the reserved Review slot. Worktrees opens the overview's stack. */
+export const NAV: readonly { label: string; path: string; screens: readonly UiRoute["screen"][] }[] = [
+  { label: "Overview", path: UI_PATHS.overview, screens: ["overview"] },
+  { label: "Worktrees", path: `${UI_PATHS.overview}#worktrees`, screens: ["worktree"] },
+  { label: "Sessions", path: UI_PATHS.sessions, screens: ["sessions", "session"] },
+  { label: "App logs", path: UI_PATHS.appLogs, screens: ["appLogs", "trace"] },
+  { label: "Spend", path: UI_PATHS.spend, screens: ["spend"] },
+  { label: "System", path: UI_PATHS.system, screens: ["system"] },
+  { label: "Review", path: UI_PATHS.review, screens: ["review"] },
+];
