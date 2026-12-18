@@ -12,6 +12,20 @@ the M7 checks, the eval station.
 | 2. Integration, `devstation e2e`, database isolation and failure tests | **Done; merged to `main` (fast-forward to `ba8270f`) after lead review.** Replay e2e, all six isolation tests and all three failure tests pass as automated daemon-level tests. **Live `devstation e2e` passed all 7 steps** on 2026-12-18 (lead run, see "Live e2e") |
 | Electron shell | **Merged** (`track/electron` into `integration` at `57fdacb`); M6 desktop checks automated against real Electron 45.8.1 |
 
+## Live on this Mac (2026-12-18)
+
+- Owner chose "stop it and go live": `docker stop preview-photo-queue-1 skill-connector-postgres-1` (undo:
+  `docker start` each). All canonical ports were free before binding (lsof).
+- LaunchAgent `dev.devstation.devstationd` written to `~/Library/LaunchAgents/` (via `installLaunchAgent`) and loaded
+  with `launchctl bootstrap gui/501 …`; runs nvm Node 24.4.1 on `packages/daemon/src/main.ts` in this checkout.
+  Undo: `launchctl bootout gui/$(id -u)/dev.devstation.devstationd && rm ~/Library/LaunchAgents/dev.devstation.devstationd.plist`.
+- Daemon answers on 127.0.0.1:4700 and serves the built UI; it brought up `devstation` Compose (collector, RustFS,
+  Postgres, ElasticMQ, all healthy).
+- `devstation doctor`: docker, collector, store, postgres, queue, retention, OTLP round trip, gh, data location pass.
+  Failing only on the owner's steps: `claude_code_settings`, `codex_settings` (`devstation agents setup`),
+  `shell_hook` (`eval "$(devstation shell-init zsh)"` in `~/.zshrc`). `devstation` is not on PATH yet.
+- Not verified: M2 "daemon running after logout and login" (manual).
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):
