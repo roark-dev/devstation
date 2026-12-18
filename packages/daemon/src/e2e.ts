@@ -19,6 +19,7 @@ import {
   blockPorts,
   parseEnvFile,
   type SessionListItem,
+  type Signal,
   type TelemetryListInput,
   type TelemetryListOutput,
   type WorktreeEntry,
@@ -196,22 +197,34 @@ export function rebaseRequest(v: unknown, shiftNs: bigint, worktree: string, rep
   return out;
 }
 
-/** Posts the Claude Code and Codex fixtures to the collector as if both ran in `worktree` just now. */
-export async function replayAgentFixtures(otlpBase: string, worktree: string, repo: string, now = new Date()): Promise<number> {
+const TOKEN_BEARING = /token_count|input_tokens/;
+
+/**
+ * Posts the Claude Code and Codex fixtures to the collector as if both ran in `worktree` just now.
+ * As live, each tool's token-bearing log exports (and everything after them) arrive `lateMs`
+ * after the session's first records, so a reader sees the session before its token totals.
+ */
+export async function replayAgentFixtures(otlpBase: string, worktree: string, repo: string, opts: { now?: Date; lateMs?: number } = {}): Promise<number> {
+  const now = opts.now ?? new Date();
   const sources = ["claude-code", "codex"] as const;
   const acc: { min: bigint | null } = { min: null };
   for (const s of sources) for (const sig of SIGNALS) minTime(loadFixture(s, sig), acc);
   const shift = BigInt(now.getTime() - 120_000) * 1_000_000n - (acc.min ?? 0n);
-  let n = 0;
+  const early: [Signal, unknown][] = [];
+  const late: [Signal, unknown][] = [];
   for (const s of sources) {
     for (const sig of SIGNALS) {
-      for (const req of loadFixture(s, sig)) {
-        await postOtlp(otlpBase, sig, rebaseRequest(req, shift, worktree, repo));
-        n += 1;
-      }
+      const reqs = loadFixture(s, sig);
+      const cut = sig === "logs" ? reqs.findIndex((r) => TOKEN_BEARING.test(JSON.stringify(r))) : -1;
+      reqs.forEach((req, i) => {
+        (cut >= 0 && i >= cut ? late : early).push([sig, rebaseRequest(req, shift, worktree, repo)]);
+      });
     }
   }
-  return n;
+  for (const [sig, req] of early) await postOtlp(otlpBase, sig, req);
+  if (late.length > 0 && (opts.lateMs ?? 0) > 0) await new Promise((r) => setTimeout(r, opts.lateMs));
+  for (const [sig, req] of late) await postOtlp(otlpBase, sig, req);
+  return early.length + late.length;
 }
 
 // ---------------------------------------------------------------- live agents
@@ -336,7 +349,7 @@ export function steps(opts: { replay: boolean }): Step[] {
         : "Run one short headless Claude Code and one Codex session in the first worktree",
       async run(s, st) {
         const detail = opts.replay
-          ? `replayed ${await replayAgentFixtures(`http://127.0.0.1:${s.config.ports.otlp_http}`, st.a.id, E2E_REPO)} export requests through the collector`
+          ? `replayed ${await replayAgentFixtures(`http://127.0.0.1:${s.config.ports.otlp_http}`, st.a.id, E2E_REPO, { lateMs: 8_000 })} export requests through the collector, token-bearing ones 8 s late`
           : await runLiveAgents(s, st.a.path);
         await poll("agent telemetry from both tools in the bucket", async () => ((await countPrefix(s, "agent/claude-code/")) > 0 && (await countPrefix(s, "agent/codex/")) > 0) || null, 60_000);
         return detail;
@@ -361,14 +374,22 @@ export function steps(opts: { replay: boolean }): Step[] {
         }
         const [ta, tb] = [lists.get(st.a.id) ?? [], lists.get(st.b.id) ?? []];
         check(ta.every((t) => !tb.includes(t)), "a trace is listed under both worktrees");
-        const sessions = await poll("both agent sessions through MCP", async () => {
-          const items = await agentSessions(s);
-          return new Set(items.map((i) => i.tool)).size === 2 ? items : null;
-        }, 120_000, 1_000);
-        for (const x of sessions) {
-          check(x.worktree === st.a.id, `${x.tool} session ${x.session_id} tagged ${String(x.worktree)}, expected ${st.a.id}`);
-          check(x.totals.input_tokens + x.totals.output_tokens > 0, `${x.tool} session has no token totals`);
-        }
+        // Sessions show up before their token totals (the tools export in batches): wait for both.
+        let seen: SessionListItem[] = [];
+        const sessions = await poll(
+          "both agent sessions with token totals through MCP",
+          async () => {
+            seen = await agentSessions(s);
+            const complete = seen.filter((x) => x.totals.input_tokens + x.totals.output_tokens > 0);
+            return new Set(complete.map((x) => x.tool)).size === 2 ? seen : null;
+          },
+          120_000,
+          1_000,
+        ).catch((err: unknown) => {
+          const got = seen.map((x) => `${x.tool} ${x.session_id} in ${String(x.worktree)}: ${x.totals.input_tokens} in / ${x.totals.output_tokens} out`).join("; ");
+          throw new Error(`${err instanceof Error ? err.message : String(err)}; sessions seen: ${got === "" ? "none" : got}`, { cause: err });
+        });
+        for (const x of sessions) check(x.worktree === st.a.id, `${x.tool} session ${x.session_id} tagged ${String(x.worktree)}, expected ${st.a.id}`);
         return `app: ${ta.length} under ${st.a.id}, ${tb.length} under ${st.b.id}; agent: ${sessions
           .map((x) => `${x.tool} ${x.session_id.slice(0, 8)} in ${String(x.worktree)} (${x.totals.input_tokens} in / ${x.totals.output_tokens} out)`)
           .join(", ")}`;

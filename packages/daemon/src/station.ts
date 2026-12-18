@@ -78,6 +78,8 @@ export interface StationOptions {
   /** Indexer settle window for the in-process daemon (production default 60 s). */
   settleMs?: number;
   uiDir?: string | null;
+  /** In-process daemon: bring the stack up at start, as devstationd does (default true). */
+  upOnStart?: boolean;
   /** Run devstationd as `node <entry>` with these extra env vars instead of in-process. */
   child?: { entry: string; env?: Record<string, string> };
 }
@@ -185,7 +187,7 @@ export async function startStation(opts: StationOptions = {}): Promise<Station> 
         config,
         log,
         uiDir: opts.uiDir ?? null,
-        upOnStart: true,
+        upOnStart: opts.upOnStart ?? true,
         moduleOptions: { ingest: { project, home }, readPath: { indexer: { settleMs: opts.settleMs ?? 5_000 } } },
       });
       return;

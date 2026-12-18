@@ -4,7 +4,6 @@
  * at every shell start and must not need the daemon), `agents setup` edits the user's own agent
  * settings under $HOME, and `e2e` starts its own isolated station.
  */
-import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -233,22 +232,4 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
     }
     throw err;
   }
-}
-
-if (import.meta.main) {
-  const code = await runCli(process.argv.slice(2), {
-    out: (s) => process.stdout.write(`${s}\n`),
-    err: (s) => process.stderr.write(`${s}\n`),
-    env: process.env,
-    cwd: process.cwd(),
-    fetch,
-    spawnDaemon: () => {
-      const child = spawn(process.execPath, [path.join(import.meta.dirname, "main.ts")], { detached: true, stdio: "ignore" });
-      child.unref();
-    },
-    openUrl: (url) => {
-      spawn("open", [url], { stdio: "ignore", detached: true }).unref();
-    },
-  });
-  process.exit(code);
 }

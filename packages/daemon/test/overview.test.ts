@@ -246,9 +246,9 @@ describe("notifiableWarnings", () => {
     expect(flagged.worktrees[0]?.warnings.map((w) => w.code)).toContain("flagged");
     const first = notifiableWarnings(flagged, seen);
     // ingest's health job notifies collector and store; the reaper notifies a new flag and new orphans
-    const codes = first.map((w) => w.code);
-    expect(codes).toContain("check_failed:postgres");
-    expect(codes.filter((c) => ["flagged", "orphans", "check_failed:collector", "check_failed:store"].includes(c))).toEqual([]);
+    const raised = first.map((w) => w.code);
+    expect(raised).toContain("check_failed:postgres");
+    expect(raised.filter((c) => ["flagged", "orphans", "check_failed:collector", "check_failed:store"].includes(c))).toEqual([]);
     expect(notifiableWarnings(flagged, seen)).toEqual([]);
     notifiableWarnings(composeOverview(inputs()), seen);
     expect(notifiableWarnings(flagged, seen).map((w) => w.code)).toContain("check_failed:postgres");
