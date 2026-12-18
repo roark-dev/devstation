@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { UI_PATHS } from "@devstation/contracts";
+import { UI_PATHS, defaultConfig } from "@devstation/contracts";
 import { createApiClient, type ApiClient } from "../src/api.ts";
 import { createMock, EXAMPLE_NOW, type Mock } from "../src/mock/data.ts";
 import { parseUiPath } from "../src/routes.ts";
-import { loadScreen, runWorktreeAction } from "../src/screens.ts";
+import { loadScreen, POLL_MS, runWorktreeAction } from "../src/screens.ts";
 import { redactSecrets, renderBanner, renderScreen, renderToasts } from "../src/views.ts";
 
 const NOW = new Date(EXAMPLE_NOW);
@@ -93,6 +93,12 @@ describe("screens on mock data (logic level)", () => {
   it("an unknown worktree is a not_found API error, surfaced to the page", async () => {
     const mock = await createMock({ now: NOW });
     await expect(loadScreen(inProcess(mock), { screen: "worktree", id: "nope" }, NOW)).rejects.toThrow(/unknown worktree/);
+  });
+});
+
+describe("refresh budget", () => {
+  it("a missed event still shows within 60 s: daemon health interval plus the UI poll", () => {
+    expect(defaultConfig().jobs.health_seconds * 1000 + POLL_MS).toBeLessThan(60_000);
   });
 });
 

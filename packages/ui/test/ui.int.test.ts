@@ -149,7 +149,7 @@ describe("M6 in Chrome", () => {
     await page.close();
   });
 
-  it("collector down shows within 60 seconds even when no event arrives (30-second poll)", async () => {
+  it("collector down shows within 60 seconds even when no event arrives (15-second poll)", async () => {
     const { page } = await openPage(UI_PATHS.overview);
     const t0 = Date.now();
     server.mock.setHealthSilently("collector", false, "connection refused");

@@ -35,8 +35,11 @@ const DAY_MS = 86_400_000;
 
 export const WINDOWS = { sessionsDays: 7, appLogsDays: 1, spendDays: 30 } as const;
 
-/** How often the overview refetches even without events (the 60-second check has headroom). */
-export const POLL_MS = 30_000;
+/**
+ * How often the overview refetches even without events. The daemon's health job runs every
+ * 30 s, so a missed event still shows within 30 + 15 = 45 s, inside the 60-second check.
+ */
+export const POLL_MS = 15_000;
 
 function daysBefore(now: Date, days: number): string {
   return new Date(now.getTime() - days * DAY_MS).toISOString();

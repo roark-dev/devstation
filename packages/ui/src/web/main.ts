@@ -1,7 +1,7 @@
 /**
  * Browser entry: client-side routing over the stable UI paths, screen loading through the
  * contract routes, and live updates from /api/events (health, notifications, refreshes).
- * The overview is also polled every 30 seconds so a missed event still shows within a minute.
+ * The overview is also polled (POLL_MS, 15 s) so a missed event still shows within a minute.
  */
 import { EVENTS_PATH, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
 import { createApiClient } from "../api.ts";
