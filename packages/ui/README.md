@@ -29,3 +29,21 @@ real browser and which are logic-level.
 
 **Tests:** `test/*.test.ts`; browser tests may live in `test/*.int.test.ts` (`pnpm test:int packages/ui`).
 Gates: `pnpm lint`, `pnpm typecheck`.
+
+## Using it
+
+| Task | Command |
+| --- | --- |
+| Build the web UI into `dist/` (what the daemon serves) | `pnpm --filter @devstation/ui build` |
+| Mock daemon + UI on a free port (`--port N` checks N first) | `pnpm --filter @devstation/ui mock` |
+| Flip a health check / raise the flagged notification | `curl -X POST <url>/__mock/health -d '{"name":"collector","ok":false}'`, `curl -X POST <url>/__mock/notify-flagged` |
+| Bundle the Electron shell to `shell/dist/main.mjs` | `pnpm --filter @devstation/ui build:shell` |
+| Run the shell (needs the Electron binary: `pnpm --filter @devstation/ui exec install-electron`, a download) | `pnpm --filter @devstation/ui shell` |
+
+The shell finds the daemon at `DEVSTATION_URL`, else `ports.daemon` in `$DEVSTATION_HOME/config.json`, else
+`http://127.0.0.1:4700`.
+
+Layout: `src/routes.ts` (UI paths, deep links), `src/api.ts` (typed client over `ROUTES`), `src/events.ts` (SSE),
+`src/screens.ts` (loaders and actions), `src/views.ts` (pure renderers), `src/web/` (browser entry, HTML, CSS),
+`src/mock/` (mock daemon), `src/shell/` (Electron: `core.ts` logic with Electron injected, `main.ts` adapter),
+`src/build.ts` (rolldown). Real-browser checks are in `test/ui.int.test.ts` and drive the installed Google Chrome.

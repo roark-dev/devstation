@@ -1,0 +1,80 @@
+import { describe, expect, it } from "vitest";
+import * as fc from "fast-check";
+import { UI_PATHS } from "@devstation/contracts";
+import { NAV, parseDeepLink, parseUiPath, uiPathOf, type UiRoute } from "../src/routes.ts";
+
+// Ids are opaque strings; "." and ".." are excluded because URL parsers resolve them as dot segments.
+const id = fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }).filter((s) => s !== "." && s !== "..");
+
+const route: fc.Arbitrary<UiRoute> = fc.oneof(
+  fc.constant<UiRoute>({ screen: "overview" }),
+  fc.constant<UiRoute>({ screen: "sessions" }),
+  fc.constant<UiRoute>({ screen: "appLogs" }),
+  fc.constant<UiRoute>({ screen: "spend" }),
+  fc.constant<UiRoute>({ screen: "system" }),
+  fc.constant<UiRoute>({ screen: "review" }),
+  id.map((v): UiRoute => ({ screen: "worktree", id: v })),
+  id.map((v): UiRoute => ({ screen: "session", id: v })),
+  id.map((v): UiRoute => ({ screen: "trace", id: v })),
+);
+
+describe("UI paths", () => {
+  it("uses the contract's UI_PATHS", () => {
+    expect(uiPathOf({ screen: "overview" })).toBe(UI_PATHS.overview);
+    expect(uiPathOf({ screen: "worktree", id: "a/b c" })).toBe(UI_PATHS.worktree("a/b c"));
+    expect(uiPathOf({ screen: "session", id: "s1" })).toBe(UI_PATHS.session("s1"));
+    expect(uiPathOf({ screen: "trace", id: "t1" })).toBe(UI_PATHS.trace("t1"));
+    expect(uiPathOf({ screen: "appLogs" })).toBe(UI_PATHS.appLogs);
+    expect(uiPathOf({ screen: "review" })).toBe(UI_PATHS.review);
+  });
+
+  it("every route round-trips through its path", async () => {
+    await fc.assert(
+      fc.property(route, (r) => {
+        expect(parseUiPath(uiPathOf(r))).toEqual(r);
+      }),
+    );
+  });
+
+  it("tolerates a trailing slash and returns not_found for unknown paths", () => {
+    expect(parseUiPath("/sessions/")).toEqual({ screen: "sessions" });
+    expect(parseUiPath("/nope")).toEqual({ screen: "not_found", path: "/nope" });
+    expect(parseUiPath("/worktrees/")).toEqual({ screen: "not_found", path: "/worktrees/" });
+    expect(parseUiPath("/worktrees/%E0%A4%A")).toEqual({ screen: "not_found", path: "/worktrees/%E0%A4%A" });
+  });
+
+  it("has seven nav slots, Review last", () => {
+    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Worktrees", "Sessions", "App logs", "Spend", "System", "Review"]);
+  });
+});
+
+describe("devstation:// deep links", () => {
+  it("every UI path round-trips through a deep link, with two or three slashes", async () => {
+    await fc.assert(
+      fc.property(route, (r) => {
+        const p = uiPathOf(r);
+        expect(parseDeepLink(`devstation://${p.slice(1)}`)).toBe(p);
+        expect(parseDeepLink(`devstation://${p}`)).toBe(p);
+      }),
+    );
+  });
+
+  it("keeps a query string and drops a fragment", () => {
+    expect(parseDeepLink("devstation://sessions?tool=codex#x")).toBe("/sessions?tool=codex");
+  });
+
+  it("rejects other schemes and unknown paths", () => {
+    expect(parseDeepLink("https://worktrees/x")).toBeNull();
+    expect(parseDeepLink("devstation://nope")).toBeNull();
+    expect(parseDeepLink("devstation://worktrees/")).toBeNull();
+  });
+
+  it("never throws on arbitrary input", async () => {
+    await fc.assert(
+      fc.property(fc.string(), (s) => {
+        const out = parseDeepLink(s);
+        expect(out === null || out.startsWith("/")).toBe(true);
+      }),
+    );
+  });
+});

@@ -3,9 +3,24 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "description": "Devstation web UI (static SPA in dist/), the mock daemon for development and tests, and the Electron shell.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "build:shell": "node scripts/build.ts --shell",
+    "mock": "node scripts/mock.ts",
+    "shell": "node scripts/build.ts --shell && electron shell/dist/main.mjs"
+  },
   "dependencies": {
     "@devstation/contracts": "workspace:*",
-    "@devstation/store": "workspace:*"
+    "@devstation/store": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.8.1",
+    "playwright-core": "^1.66.0",
+    "rolldown": "^1.5.1"
   }
 }
