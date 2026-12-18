@@ -4,9 +4,7 @@
     "otlp_grpc": 4317,
     "daemon": 4700,
     "postgres": 5432,
-    "store": 9000,
-    "store_console": 9001,
-    "queue": 9324
+    "store_console": 9001
   },
   "store": {
     "endpoint": "http://localhost:9000",
@@ -30,8 +28,14 @@
   "collector": {
     "batch_seconds": 10,
     "agent_service_patterns": [
-      "^claude-code",
-      "^codex"
+      {
+        "pattern": "^claude-code",
+        "tool": "claude-code"
+      },
+      {
+        "pattern": "^codex",
+        "tool": "codex"
+      }
     ]
   },
   "retention": {

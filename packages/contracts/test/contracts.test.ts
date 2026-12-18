@@ -17,17 +17,23 @@ import {
   StorageSnapshotSchema,
   WorktreeEntrySchema,
   DEFAULT_PORT_RANGE,
+  blockPorts,
   WORKTREE_ID_PATTERN,
   blockBase,
   blockCount,
   blockIndex,
   collectorS3Prefix,
+  agentToolFor,
+  isLocalEndpoint,
+  endpointPort,
+  DEFAULT_AGENT_PATTERNS,
   databaseUrl,
   envFileVars,
   flattenLogs,
   LogsDataSchema,
   parseEnvFile,
   parseRawKey,
+  SIGNALS,
   rawKey,
   renderEnvFile,
   sanitizeSegment,
@@ -129,6 +135,36 @@ describe("key layout", () => {
     }
   });
 
+  it("agent patterns map service names only to known tools; first match wins; every agent key parses", async () => {
+    const patterns = [
+      { pattern: "^claude-desktop", tool: "claude-code" },
+      { pattern: "^code", tool: "codex" },
+      { pattern: "^codex", tool: "claude-code" },
+    ] as const;
+    expect(agentToolFor("claude-desktop-app", patterns)).toBe("claude-code");
+    expect(agentToolFor("codex_exec", patterns)).toBe("codex");
+    expect(agentToolFor("api", patterns)).toBeNull();
+    expect(collectorS3Prefix({ serviceName: "claude-desktop", worktree: "wt1" }, "logs", patterns)).toBe("agent/claude-code/logs");
+    await fc.assert(
+      fc.property(fc.string({ maxLength: 20 }), fc.constantFrom(...SIGNALS), (svc, signal) => {
+        // default patterns keep the DESIGN rule: prefix match on the two tool names
+        const expected = svc.startsWith("claude-code") ? "claude-code" : svc.startsWith("codex") ? "codex" : null;
+        expect(agentToolFor(svc)).toBe(expected);
+        const prefix = collectorS3Prefix({ serviceName: svc, worktree: null }, signal, patterns);
+        if (prefix.startsWith("agent/")) expect(parseRawKey(`${prefix}/2026/12/18/04/x.json.gz`)?.kind).toBe("agent");
+      }),
+    );
+  });
+
+  it("config agent patterns must name a known tool and be a valid regex", () => {
+    expect(ConfigSchema.safeParse({ collector: { agent_service_patterns: [{ pattern: "^gemini", tool: "gemini" }] } }).success).toBe(false);
+    expect(ConfigSchema.safeParse({ collector: { agent_service_patterns: [{ pattern: "^(", tool: "codex" }] } }).success).toBe(false);
+    expect(ConfigSchema.safeParse({ collector: { agent_service_patterns: ["^codex"] } }).success).toBe(false);
+    const ok = ConfigSchema.parse({ collector: { agent_service_patterns: [{ pattern: "^codex", tool: "codex" }] } });
+    expect(ok.collector.agent_service_patterns).toEqual([{ pattern: "^codex", tool: "codex" }]);
+    expect(ConfigSchema.parse({}).collector.agent_service_patterns).toEqual(DEFAULT_AGENT_PATTERNS);
+  });
+
   it("parses every key it builds", async () => {
     const seg = fc.stringMatching(/^[a-z0-9._-]{1,12}$/).filter((s) => s !== "." && s !== "..");
     const hour = fc.date({ min: new Date("2000-01-01"), max: new Date("2099-12-31"), noInvalidDate: true }).map(
@@ -193,8 +229,22 @@ describe("registry and config", () => {
   it("an empty config is all defaults, matching examples/config.json", () => {
     const c = ConfigSchema.parse({});
     expect(c).toEqual(example("config.json"));
-    expect(c.ports).toEqual({ otlp_http: 4318, otlp_grpc: 4317, daemon: 4700, postgres: 5432, store: 9000, store_console: 9001, queue: 9324 });
+    expect(c.ports).toEqual({ otlp_http: 4318, otlp_grpc: 4317, daemon: 4700, postgres: 5432, store_console: 9001 });
+    expect([c.store.endpoint, c.queue.endpoint]).toEqual(["http://localhost:9000", "http://localhost:9324"]);
     expect(c.reaper.enabled).toBe(false);
+  });
+
+  it("the store and queue endpoints are the only place their ports are set (no ports.store / ports.queue)", () => {
+    expect(ConfigSchema.safeParse({ ports: { store: 19000 } }).success).toBe(false);
+    expect(ConfigSchema.safeParse({ ports: { queue: 19324 } }).success).toBe(false);
+    const c = ConfigSchema.parse({ store: { endpoint: "http://127.0.0.1:19000" }, queue: { endpoint: "http://localhost:19324" } });
+    expect(c.store.endpoint !== null && endpointPort(c.store.endpoint)).toBe(19000);
+    expect(endpointPort(c.queue.endpoint)).toBe(19324);
+    expect(endpointPort("http://localhost")).toBe(80);
+    expect(endpointPort("https://s3.example.com")).toBe(443);
+    expect(isLocalEndpoint("http://[::1]:9000")).toBe(true);
+    expect(isLocalEndpoint("http://127.0.0.1:9324")).toBe(true);
+    expect(isLocalEndpoint("https://s3.example.com")).toBe(false);
   });
 
   it("partial config keeps other defaults", () => {
@@ -214,6 +264,18 @@ describe("index, API and MCP examples", () => {
   ] as const)("%s validates", (file, schema) => {
     const r = schema.safeParse(example(file));
     expect(r.error?.issues ?? []).toEqual([]);
+  });
+
+  it("overview example rows use ports no other registry example worktree holds", () => {
+    const overview = OverviewSchema.parse(example("overview.json"));
+    const registry = RegistrySchema.parse(example("registry.json"));
+    for (const row of overview.worktrees) {
+      for (const other of registry.worktrees) {
+        if (other.id === row.id || other.port_base === null) continue;
+        const block = blockPorts(DEFAULT_PORT_RANGE, other.port_base);
+        for (const svc of row.services) expect(block, `${row.id} ${svc.name} ${svc.port} vs ${other.id}`).not.toContain(svc.port);
+      }
+    }
   });
 
   it("MCP example inputs validate", () => {
@@ -340,7 +402,6 @@ describe("queue isolation contract (SQS / ElasticMQ, reference: bookbuilder ADR 
 
   it("config defaults the shared ElasticMQ to the canonical port, and the image is pinned", () => {
     const cfg = c.ConfigSchema.parse({});
-    expect(cfg.ports.queue).toBe(9324);
     expect(cfg.queue).toEqual({ endpoint: "http://localhost:9324", region: "us-east-1", access_key_id: "local", secret_access_key: "local" });
     expect(c.IMAGES.elasticmq).toBe("softwaremill/elasticmq-native:1.6.15");
   });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import fs from "node:fs";
 import path from "node:path";
-import { collectorS3Prefix, defaultConfig, SIGNALS, type Signal } from "@devstation/contracts";
+import { AGENT_TOOLS, collectorS3Prefix, defaultConfig, parseRawKey, SIGNALS, type Signal } from "@devstation/contracts";
 import { evaluateRouting, renderOttl, routingSteps } from "../src/routing.ts";
 
 const examples = path.join(import.meta.dirname, "..", "..", "contracts", "examples");
@@ -70,17 +70,34 @@ describe("routing steps (the model the collector's OTTL is rendered from)", () =
     expect(route(null, "wt1", "logs").get("devstation.s3_prefix")).toBe("app/wt1/_invalid/logs");
   });
 
-  it("an extra agent pattern classifies its service as agent, keyed by its sanitized service name", () => {
-    const attrs = new Map([["service.name", "Gemini CLI"]]);
-    const out = evaluateRouting(routingSteps([...patterns, "^Gemini"], "logs"), attrs);
+  it("an extra agent pattern maps its service to a known tool's prefix", () => {
+    const attrs = new Map([["service.name", "Claude Desktop"]]);
+    const out = evaluateRouting(routingSteps([...patterns, { pattern: "^Claude Desktop", tool: "claude-code" }], "logs"), attrs);
     expect(out.get("devstation.kind")).toBe("agent");
-    expect(out.get("devstation.s3_prefix")).toBe("agent/gemini-cli/logs");
+    expect(out.get("devstation.tool")).toBe("claude-code");
+    expect(out.get("devstation.s3_prefix")).toBe("agent/claude-code/logs");
+  });
+
+  it("property: for any pattern list over known tools, the stamped prefix equals collectorS3Prefix with those patterns (first match wins)", async () => {
+    const pattern = fc.record({
+      pattern: fc.constantFrom("^claude", "^codex", "^code", "desk", "^a", "x$", "^Gemini"),
+      tool: fc.constantFrom(...AGENT_TOOLS),
+    });
+    const svc = fc.constantFrom("claude-code", "codex_exec", "code-x", "Gemini CLI", "desktop", "api", "ax", "");
+    await fc.assert(
+      fc.property(fc.array(pattern, { maxLength: 4 }), svc, fc.constantFrom(...SIGNALS), (ps, name, signal) => {
+        const out = evaluateRouting(routingSteps(ps, signal), new Map([["service.name", name]]));
+        expect(out.get("devstation.s3_prefix")).toBe(collectorS3Prefix({ serviceName: name, worktree: null }, signal, ps));
+        const prefix = out.get("devstation.s3_prefix") ?? "";
+        if (prefix.startsWith("agent/")) expect(parseRawKey(`${prefix}/2026/12/18/04/f.json.gz`)).not.toBeNull();
+      }),
+    );
   });
 });
 
 describe("renderOttl", () => {
   it("renders resource-context statements with escaped literals", () => {
-    const lines = routingSteps(['^a"b\\c'], "logs").map(renderOttl);
+    const lines = routingSteps([{ pattern: '^a"b\\c', tool: "codex" }], "logs").map(renderOttl);
     expect(lines).toContain('set(attributes["devstation.kind"], "agent") where IsMatch(attributes["service.name"], "^a\\"b\\\\c")');
     expect(lines).toContain('replace_pattern(attributes["devstation._svc"], "[^a-z0-9._-]+", "-")');
     expect(lines).toContain('delete_key(attributes, "devstation._svc")');

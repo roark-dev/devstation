@@ -3,7 +3,7 @@
  * Checked against otel/opentelemetry-collector-contrib 0.167.0 by `test/stack.int.test.ts`.
  */
 import { stringify } from "yaml";
-import { SIGNALS, UNROUTED_PREFIX, type DevstationConfig, type Signal } from "@devstation/contracts";
+import { SIGNALS, UNROUTED_PREFIX, isLocalEndpoint, type DevstationConfig, type Signal } from "@devstation/contracts";
 import { renderOttl, routingSteps } from "./routing.ts";
 
 /** Ports and paths inside the Compose network. Host ports come from config. */
@@ -14,16 +14,15 @@ export const CONTAINER = {
   store: 9000,
   storeConsole: 9001,
   postgres: 5432,
+  queue: 9324,
+  elasticmqConfigPath: "/opt/elasticmq.conf",
   queueDir: "/var/lib/otelcol/queue",
   configPath: "/etc/otelcol-contrib/config.yaml",
 } as const;
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-
 /** True when `store.endpoint` names this machine, i.e. the stack's own RustFS. */
 export function usesLocalStore(config: DevstationConfig): boolean {
-  if (config.store.endpoint === null) return false;
-  return LOCAL_HOSTS.has(new URL(config.store.endpoint).hostname);
+  return config.store.endpoint !== null && isLocalEndpoint(config.store.endpoint);
 }
 
 /** The S3 endpoint as the collector sees it, or null for the SDK default (AWS S3). */

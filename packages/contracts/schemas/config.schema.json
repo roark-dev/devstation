@@ -31,25 +31,14 @@
           "minimum": 1,
           "maximum": 65535
         },
-        "store": {
-          "default": 9000,
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535
-        },
         "store_console": {
           "default": 9001,
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
-        },
-        "queue": {
-          "default": 9324,
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 65535
         }
-      }
+      },
+      "additionalProperties": false
     },
     "store": {
       "default": {},
@@ -142,12 +131,36 @@
         },
         "agent_service_patterns": {
           "default": [
-            "^claude-code",
-            "^codex"
+            {
+              "pattern": "^claude-code",
+              "tool": "claude-code"
+            },
+            {
+              "pattern": "^codex",
+              "tool": "codex"
+            }
           ],
           "type": "array",
           "items": {
-            "type": "string"
+            "type": "object",
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "minLength": 1
+              },
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "claude-code",
+                  "codex"
+                ]
+              }
+            },
+            "required": [
+              "pattern",
+              "tool"
+            ],
+            "additionalProperties": false
           }
         }
       }

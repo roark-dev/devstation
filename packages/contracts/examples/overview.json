@@ -73,14 +73,14 @@
       "services": [
         {
           "name": "api",
-          "port": 41010,
+          "port": 41020,
           "listening": false,
           "foreign_listener": false,
           "last_telemetry_at": null
         },
         {
           "name": "worker",
-          "port": 41011,
+          "port": 41021,
           "listening": false,
           "foreign_listener": false,
           "last_telemetry_at": null

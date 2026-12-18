@@ -5,9 +5,17 @@
  * `DEVSTATION_HOME` overrides the `~/.devstation` location; tests always set it.
  */
 import { z } from "zod";
-import { DEFAULT_BUCKET } from "./keys.ts";
+import { AGENT_TOOLS, DEFAULT_AGENT_PATTERNS, DEFAULT_BUCKET } from "./keys.ts";
 
 const port = z.number().int().min(1).max(65535);
+
+function compileRegex(s: string): RegExp | null {
+  try {
+    return new RegExp(s);
+  } catch {
+    return null;
+  }
+}
 
 export const ConfigSchema = z
   .object({
@@ -17,15 +25,17 @@ export const ConfigSchema = z
         otlp_grpc: port.default(4317),
         daemon: port.default(4700),
         postgres: port.default(5432),
-        store: port.default(9000),
         store_console: port.default(9001),
-        /** Shared ElasticMQ (SQS API) for repos with `queue: "sqs"`. */
-        queue: port.default(9324),
       })
+      // Strict: the store and queue ports live in their endpoints; a leftover `ports.store` must not be ignored.
+      .strict()
       .prefault({}),
     store: z
       .object({
-        /** S3 endpoint as seen from the host. null means AWS S3 with default SDK resolution. */
+        /**
+         * S3 endpoint as seen from the host. null means AWS S3 with default SDK resolution. A local
+         * endpoint (localhost) means the stack runs RustFS and publishes it on this endpoint's port.
+         */
         endpoint: z.url().nullable().default("http://localhost:9000"),
         bucket: z.string().min(3).default(DEFAULT_BUCKET),
         region: z.string().default("us-east-1"),
@@ -34,7 +44,10 @@ export const ConfigSchema = z
         force_path_style: z.boolean().default(true),
       })
       .prefault({}),
-    /** Shared local SQS endpoint (ElasticMQ). ElasticMQ ignores credentials; the SDK still needs some. */
+    /**
+     * Shared local SQS endpoint (ElasticMQ). A local endpoint means the stack runs ElasticMQ and
+     * publishes it on this endpoint's port. ElasticMQ ignores credentials; the SDK still needs some.
+     */
     queue: z
       .object({
         endpoint: z.url().default("http://localhost:9324"),
@@ -53,8 +66,14 @@ export const ConfigSchema = z
     collector: z
       .object({
         batch_seconds: z.number().positive().default(10),
-        /** Regexes matched against `service.name`; a match makes the resource `agent`. */
-        agent_service_patterns: z.array(z.string()).default(["^claude-code", "^codex"]),
+        /**
+         * `service.name` regexes, each mapped to a known agent tool; a match makes the resource
+         * `agent` telemetry of that tool, keyed `agent/<tool>/`. First match wins. Another coding
+         * agent's service name can only be mapped to an existing tool (see `AgentPattern`).
+         */
+        agent_service_patterns: z
+          .array(z.object({ pattern: z.string().min(1).refine((s) => compileRegex(s) !== null, "pattern: not a valid regular expression"), tool: z.enum(AGENT_TOOLS) }).strict())
+          .default(() => DEFAULT_AGENT_PATTERNS.map((p) => ({ ...p }))),
       })
       .prefault({}),
     retention: z
@@ -109,6 +128,23 @@ export const ConfigSchema = z
       .prefault({}),
   })
   .strict();
+
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/** True when an endpoint URL names this machine, i.e. a service of the local Compose stack. */
+export function isLocalEndpoint(endpoint: string): boolean {
+  return LOCAL_HOSTS.has(new URL(endpoint).hostname);
+}
+
+/**
+ * The port an endpoint dials. For a local endpoint this is also the port the Compose stack
+ * publishes on 127.0.0.1: the endpoint is the single setting for the store and queue ports.
+ */
+export function endpointPort(endpoint: string): number {
+  const u = new URL(endpoint);
+  if (u.port !== "") return Number(u.port);
+  return u.protocol === "https:" ? 443 : 80;
+}
 
 export type DevstationConfig = z.infer<typeof ConfigSchema>;
 export type DevstationConfigInput = z.input<typeof ConfigSchema>;

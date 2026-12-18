@@ -25,12 +25,12 @@
       "cache_write_tokens": 0,
       "reasoning_tokens": 0,
       "tool_tokens": 30831,
-      "cost_usd": 0,
+      "cost_usd": 0.131472,
       "tool": "codex",
       "model": "gpt-6.3-astra",
       "session_id": "01a2875c-bfa6-7751-859e-61812950c835",
       "worktree": "fixture-main-e205",
-      "cost_source": "unknown"
+      "cost_source": "computed"
     }
   ],
   "updated_at": "2026-12-18T04:16:00.000Z"

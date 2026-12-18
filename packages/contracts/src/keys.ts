@@ -46,10 +46,27 @@ export function isoDay(at: Date): string {
   return dayPartition(at).replaceAll("/", "-");
 }
 
-/** Maps a `service.name` to its agent tool, or null for an app service. */
-export function agentToolFor(serviceName: string): AgentTool | null {
-  if (serviceName.startsWith("claude-code")) return "claude-code";
-  if (serviceName.startsWith("codex")) return "codex";
+/**
+ * A `service.name` regex that makes a resource `agent` telemetry of a known tool
+ * (config `collector.agent_service_patterns`). Patterns may only map to `AGENT_TOOLS`, so every
+ * agent key the collector writes parses with `parseRawKey` and is read by the indexer. Patterns
+ * must stay within the regex subset shared by JavaScript and the collector's RE2 (no lookaround,
+ * no backreferences).
+ */
+export interface AgentPattern {
+  pattern: string;
+  tool: AgentTool;
+}
+
+/** DESIGN.md "Collector pipeline": `service.name` starting with `claude-code` or `codex`. */
+export const DEFAULT_AGENT_PATTERNS: readonly AgentPattern[] = [
+  { pattern: "^claude-code", tool: "claude-code" },
+  { pattern: "^codex", tool: "codex" },
+];
+
+/** Maps a `service.name` to its agent tool (first matching pattern wins), or null for an app service. */
+export function agentToolFor(serviceName: string, patterns: readonly AgentPattern[] = DEFAULT_AGENT_PATTERNS): AgentTool | null {
+  for (const p of patterns) if (new RegExp(p.pattern).test(serviceName)) return p.tool;
   return null;
 }
 
@@ -78,8 +95,9 @@ export function hourPrefix(signalPrefix: string, at: Date): string {
 export function collectorS3Prefix(
   resource: { serviceName: string; worktree: string | null },
   signal: Signal,
+  patterns: readonly AgentPattern[] = DEFAULT_AGENT_PATTERNS,
 ): string {
-  const tool = agentToolFor(resource.serviceName);
+  const tool = agentToolFor(resource.serviceName, patterns);
   if (tool !== null) return `agent/${tool}/${signal}`;
   const worktree = resource.worktree ?? UNASSIGNED_WORKTREE;
   return `app/${sanitizeSegment(worktree)}/${sanitizeSegment(resource.serviceName)}/${signal}`;

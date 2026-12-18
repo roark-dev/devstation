@@ -56,11 +56,17 @@ export async function testStack(extra: DevstationConfigInput = {}): Promise<Test
     otlp_http: await freePort(taken),
     otlp_grpc: await freePort(taken),
     postgres: await freePort(taken),
-    store: await freePort(taken),
     store_console: await freePort(taken),
     daemon: await freePort(taken),
   };
-  const config = ConfigSchema.parse({ ...extra, ports, store: { endpoint: `http://127.0.0.1:${ports.store}` } });
+  const storePort = await freePort(taken);
+  const queuePort = await freePort(taken);
+  const config = ConfigSchema.parse({
+    ...extra,
+    ports,
+    store: { endpoint: `http://127.0.0.1:${storePort}` },
+    queue: { endpoint: `http://127.0.0.1:${queuePort}` },
+  });
   const project = `ds-ingest-test-${crypto.randomBytes(4).toString("hex")}`;
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "ingest-state-"));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ingest-home-"));

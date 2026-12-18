@@ -95,7 +95,11 @@ describe("renderCompose", () => {
   const project = "devstation-test";
 
   it("pins the contract images and binds every published port to 127.0.0.1 from config", () => {
-    const c = cfg({ ports: { otlp_http: 14318, otlp_grpc: 14317, postgres: 15432, store: 19000, store_console: 19001 } });
+    const c = cfg({
+      ports: { otlp_http: 14318, otlp_grpc: 14317, postgres: 15432, store_console: 19001 },
+      store: { endpoint: "http://localhost:19000" },
+      queue: { endpoint: "http://localhost:19324" },
+    });
     const doc = parse(renderCompose(c, project)) as Obj;
     expect(doc.name).toBe(project);
     expect(get(doc, "services", "collector", "image")).toBe(IMAGES.collector);
@@ -104,25 +108,29 @@ describe("renderCompose", () => {
     expect(get(doc, "services", "collector", "ports")).toEqual(["127.0.0.1:14318:4318", "127.0.0.1:14317:4317", "127.0.0.1::8888"]);
     expect(get(doc, "services", "rustfs", "ports")).toEqual(["127.0.0.1:19000:9000", "127.0.0.1:19001:9001"]);
     expect(get(doc, "services", "postgres", "ports")).toEqual(["127.0.0.1:15432:5432"]);
+    expect(get(doc, "services", "elasticmq", "ports")).toEqual(["127.0.0.1:19324:9324"]);
   });
 
   it("property: published ports always follow config and never bind beyond loopback", async () => {
     const port = fc.integer({ min: 1024, max: 65535 });
     await fc.assert(
-      fc.property(fc.record({ otlp_http: port, otlp_grpc: port, postgres: port, store: port, store_console: port }), (ports) => {
-        const doc = parse(renderCompose(cfg({ ports }), project)) as Obj;
+      fc.property(fc.record({ otlp_http: port, otlp_grpc: port, postgres: port, store_console: port }), port, port, (ports, store, queue) => {
+        const doc = parse(
+          renderCompose(cfg({ ports, store: { endpoint: `http://localhost:${store}` }, queue: { endpoint: `http://127.0.0.1:${queue}` } }), project),
+        ) as Obj;
         const published = Object.values(get(doc, "services") as Obj).flatMap((s) => (get(s, "ports") ?? []) as string[]);
         for (const p of published) expect(p.startsWith("127.0.0.1:")).toBe(true);
         expect(published).toContain(`127.0.0.1:${ports.otlp_http}:4318`);
         expect(published).toContain(`127.0.0.1:${ports.postgres}:5432`);
-        expect(published).toContain(`127.0.0.1:${ports.store}:9000`);
+        expect(published).toContain(`127.0.0.1:${store}:9000`);
+        expect(published).toContain(`127.0.0.1:${queue}:9324`);
       }),
     );
   });
 
   it("uses named volumes only (colima cannot write host paths) and inlines the collector config", () => {
     const doc = parse(renderCompose(defaultConfig(), project)) as Obj;
-    expect(Object.keys(get(doc, "volumes") as Obj).toSorted()).toEqual(["collector-queue", "postgres-data", "rustfs-data"]);
+    expect(Object.keys(get(doc, "volumes") as Obj).toSorted()).toEqual(["collector-queue", "elasticmq-data", "postgres-data", "rustfs-data"]);
     const mounts = Object.values(get(doc, "services") as Obj).flatMap((s) => (get(s, "volumes") ?? []) as string[]);
     for (const m of mounts) expect(m).toMatch(/^[a-z-]+:\//);
     expect(get(doc, "services", "postgres", "volumes")).toEqual(["postgres-data:/var/lib/postgresql"]);
@@ -138,6 +146,27 @@ describe("renderCompose", () => {
     expect(get(doc, "services", "rustfs", "environment")).toMatchObject({ RUSTFS_ACCESS_KEY: "k$$1", RUSTFS_SECRET_KEY: "s" });
     expect(get(doc, "services", "collector", "environment")).toMatchObject({ AWS_ACCESS_KEY_ID: "k$$1", AWS_SECRET_ACCESS_KEY: "s" });
     expect(get(doc, "services", "postgres", "environment")).toMatchObject({ POSTGRES_USER: "u", POSTGRES_PASSWORD: "p" });
+  });
+
+  it("runs the shared ElasticMQ when the queue endpoint is local: pinned, loopback on the endpoint's port, named volume, health check, inline config", () => {
+    const c = cfg({ queue: { endpoint: "http://localhost:19324" } });
+    const doc = parse(renderCompose(c, project)) as Obj;
+    expect(get(doc, "services", "elasticmq", "image")).toBe(IMAGES.elasticmq);
+    expect(get(doc, "services", "elasticmq", "ports")).toEqual(["127.0.0.1:19324:9324"]);
+    expect(get(doc, "services", "elasticmq", "volumes")).toEqual(["elasticmq-data:/data"]);
+    expect(get(doc, "services", "elasticmq", "configs")).toEqual([{ source: "elasticmq", target: "/opt/elasticmq.conf" }]);
+    expect(JSON.stringify(get(doc, "services", "elasticmq", "healthcheck", "test"))).toContain("Action=ListQueues");
+    const conf = (get(doc, "configs", "elasticmq", "content") as string).replaceAll("$$", "$");
+    expect(conf).toContain('include classpath("application.conf")');
+    // queue URLs are advertised on the host-side endpoint, and queues and messages survive a restart
+    expect(conf).toMatch(/node-address \{[^}]*host = "localhost", port = 19324/);
+    expect(conf).toContain("messages-storage.enabled = true");
+    expect(conf).toMatch(/queues-storage \{ enabled = true, path = "\/data\/queues.conf" \}/);
+  });
+
+  it("runs no ElasticMQ when the queue endpoint is remote", () => {
+    const doc = parse(renderCompose(cfg({ queue: { endpoint: "https://sqs.us-east-1.amazonaws.com" } }), project)) as Obj;
+    expect(get(doc, "services", "elasticmq")).toBeUndefined();
   });
 
   it("runs RustFS only when the store endpoint is the local one", () => {

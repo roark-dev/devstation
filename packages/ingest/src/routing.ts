@@ -10,7 +10,7 @@
  * condition on a missing attribute is false (except `== nil`); the processor runs with
  * `error_mode: ignore`, and no step can error because every converter input is guarded.
  */
-import { AGENT_TOOLS, INVALID_SEGMENT, UNASSIGNED_WORKTREE, type Signal } from "@devstation/contracts";
+import { INVALID_SEGMENT, UNASSIGNED_WORKTREE, type AgentPattern, type Signal } from "@devstation/contracts";
 
 export type Expr = { lit: string } | { attr: string } | { lower: string } | { concat: Expr[]; sep: string };
 
@@ -52,19 +52,24 @@ function sanitizeInto(target: string, source: string, missing: string): Step[] {
   ];
 }
 
-/** The resource statements for one signal's transform processor. */
-export function routingSteps(agentPatterns: readonly string[], signal: Signal): Step[] {
+/**
+ * The resource statements for one signal's transform processor. Each pattern maps to a known
+ * tool (contract `AgentPattern`), so the tool segment is always one of `AGENT_TOOLS`. Later OTTL
+ * statements overwrite earlier ones, so the patterns are emitted in reverse: the first match wins,
+ * as in `agentToolFor`.
+ */
+export function routingSteps(agentPatterns: readonly AgentPattern[], signal: Signal): Step[] {
   return [
-    // Classify: app unless service.name matches an agent pattern.
+    // Classify: app unless service.name matches an agent pattern; the pattern names the tool.
     set(ATTR.kind, lit("app")),
-    ...agentPatterns.map((p) => set(ATTR.kind, lit("agent"), { op: "match", attr: ATTR.service, pattern: p })),
+    { op: "delete", attr: ATTR.tool },
+    ...agentPatterns.toReversed().flatMap((p) => {
+      const m: Cond = { op: "match", attr: ATTR.service, pattern: p.pattern };
+      return [set(ATTR.kind, lit("agent"), m), set(ATTR.tool, lit(p.tool), m)];
+    }),
     // Key segments, sanitized like `sanitizeSegment`. A missing service.name sanitizes like "".
     ...sanitizeInto(ATTR.svc, ATTR.service, ""),
     ...sanitizeInto(ATTR.wt, ATTR.worktree, UNASSIGNED_WORKTREE),
-    // Tool: the known tools by prefix; any other agent pattern keys by its sanitized service name.
-    { op: "delete", attr: ATTR.tool },
-    set(ATTR.tool, { attr: ATTR.svc }, eq(ATTR.kind, "agent")),
-    ...AGENT_TOOLS.map((t) => set(ATTR.tool, lit(t), eq(ATTR.kind, "agent"), { op: "match", attr: ATTR.service, pattern: `^${t}` })),
     set(ATTR.worktree, lit(UNASSIGNED_WORKTREE), eq(ATTR.kind, "app"), { op: "nil", attr: ATTR.worktree }),
     set(ATTR.prefix, { concat: [lit("agent"), { attr: ATTR.tool }, lit(signal)], sep: "/" }, eq(ATTR.kind, "agent")),
     set(ATTR.prefix, { concat: [lit("app"), { attr: ATTR.wt }, { attr: ATTR.svc }, lit(signal)], sep: "/" }, eq(ATTR.kind, "app")),

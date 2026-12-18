@@ -6,14 +6,36 @@
  * named volumes (owner approved) and the collector config is inlined with `configs: content:`.
  */
 import { stringify } from "yaml";
-import { IMAGES, type DevstationConfig } from "@devstation/contracts";
+import { IMAGES, endpointPort, isLocalEndpoint, type DevstationConfig } from "@devstation/contracts";
 import { CONTAINER, renderCollectorConfig, usesLocalStore } from "./collector.ts";
 
 export const DEFAULT_PROJECT = "devstation";
 
-export const SERVICES = { collector: "collector", store: "rustfs", postgres: "postgres" } as const;
+export const SERVICES = { collector: "collector", store: "rustfs", postgres: "postgres", queue: "elasticmq" } as const;
 
-export const VOLUMES = { store: "rustfs-data", postgres: "postgres-data", queue: "collector-queue" } as const;
+export const VOLUMES = { store: "rustfs-data", postgres: "postgres-data", queue: "collector-queue", elasticmq: "elasticmq-data" } as const;
+
+/** True when `queue.endpoint` names this machine, i.e. the stack's own shared ElasticMQ. */
+export function usesLocalQueue(config: DevstationConfig): boolean {
+  return isLocalEndpoint(config.queue.endpoint);
+}
+
+/**
+ * ElasticMQ config (HOCON), as bookbuilder runs it: queue URLs advertise the host-side endpoint,
+ * and queue definitions and messages persist under `/data` (the named volume).
+ */
+export function renderElasticMqConfig(config: DevstationConfig): string {
+  const u = new URL(config.queue.endpoint);
+  return [
+    'include classpath("application.conf")',
+    `node-address { protocol = ${u.protocol.replace(":", "")}, host = "${u.hostname}", port = ${endpointPort(config.queue.endpoint)}, context-path = "" }`,
+    `rest-sqs { enabled = true, bind-port = ${CONTAINER.queue}, bind-hostname = "0.0.0.0", sqs-limits = strict }`,
+    "rest-stats { enabled = false }",
+    'queues-storage { enabled = true, path = "/data/queues.conf" }',
+    "messages-storage.enabled = true",
+    "",
+  ].join("\n");
+}
 
 /** Compose interpolates `$` in every string; `$$` is a literal dollar. */
 function escapeDollars(v: unknown): unknown {
@@ -30,7 +52,7 @@ export function composeObject(config: DevstationConfig, project: string): Record
   const local = usesLocalStore(config);
   const services: Record<string, unknown> = {};
 
-  if (local) {
+  if (store.endpoint !== null && local) {
     services[SERVICES.store] = {
       image: IMAGES.rustfs,
       restart: "unless-stopped",
@@ -39,7 +61,7 @@ export function composeObject(config: DevstationConfig, project: string): Record
         RUSTFS_SECRET_KEY: store.secret_access_key,
         RUSTFS_CONSOLE_ENABLE: "true",
       },
-      ports: [loopback(ports.store, CONTAINER.store), loopback(ports.store_console, CONTAINER.storeConsole)],
+      ports: [loopback(endpointPort(store.endpoint), CONTAINER.store), loopback(ports.store_console, CONTAINER.storeConsole)],
       volumes: [`${VOLUMES.store}:/data`],
       healthcheck: {
         test: ["CMD", "curl", "-fsS", `http://127.0.0.1:${CONTAINER.store}/health`],
@@ -65,6 +87,24 @@ export function composeObject(config: DevstationConfig, project: string): Record
     },
   };
 
+  if (usesLocalQueue(config)) {
+    services[SERVICES.queue] = {
+      image: IMAGES.elasticmq,
+      restart: "unless-stopped",
+      // The named volume is root-owned when fresh; ElasticMQ writes its queue and message stores there.
+      user: "0:0",
+      configs: [{ source: "elasticmq", target: CONTAINER.elasticmqConfigPath }],
+      ports: [loopback(endpointPort(config.queue.endpoint), CONTAINER.queue)],
+      volumes: [`${VOLUMES.elasticmq}:/data`],
+      healthcheck: {
+        test: ["CMD", "wget", "-qO-", `http://127.0.0.1:${CONTAINER.queue}/?Action=ListQueues`],
+        interval: "2s",
+        timeout: "3s",
+        retries: 30,
+      },
+    };
+  }
+
   const collector: Record<string, unknown> = {
     image: IMAGES.collector,
     restart: "unless-stopped",
@@ -84,8 +124,11 @@ export function composeObject(config: DevstationConfig, project: string): Record
   return escapeDollars({
     name: project,
     services,
-    configs: { collector: { content: renderCollectorConfig(config) } },
-    volumes: { [VOLUMES.store]: {}, [VOLUMES.postgres]: {}, [VOLUMES.queue]: {} },
+    configs: {
+      collector: { content: renderCollectorConfig(config) },
+      ...(usesLocalQueue(config) ? { elasticmq: { content: renderElasticMqConfig(config) } } : {}),
+    },
+    volumes: { [VOLUMES.store]: {}, [VOLUMES.postgres]: {}, [VOLUMES.queue]: {}, [VOLUMES.elasticmq]: {} },
   }) as Record<string, unknown>;
 }
 

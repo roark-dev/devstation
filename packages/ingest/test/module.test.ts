@@ -59,7 +59,7 @@ function harness(configInput: DevstationConfigInput = {}, over: Partial<IngestOp
     }
     if (cmd === "docker" && a.includes(" up -d")) {
       const named = args.slice(args.indexOf("--wait-timeout") + 2);
-      for (const s of named.length > 0 ? named : ["rustfs", "postgres", "collector"]) running.add(s);
+      for (const s of named.length > 0 ? named : ["rustfs", "postgres", "elasticmq", "collector"]) running.add(s);
       return Promise.resolve({ code: 0, stdout: "", stderr: "" });
     }
     if (cmd === "docker" && a.includes(" down")) {
@@ -72,6 +72,10 @@ function harness(configInput: DevstationConfigInput = {}, over: Partial<IngestOp
   };
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
+    if (url.includes("Action=ListQueues")) {
+      if (!running.has("elasticmq")) throw new TypeError("fetch failed");
+      return new Response("<ListQueuesResponse/>", { status: 200 });
+    }
     if (url.endsWith("/metrics")) {
       return new Response(
         [
@@ -136,7 +140,7 @@ describe("up", () => {
     expect(fs.readFileSync(path.join(dir, STATE_FILES.collectorConfig), "utf8")).toBe(renderCollectorConfig(h.deps.config));
     const ups = composeCalls(h).filter((c) => c.includes("up -d"));
     expect(ups).toHaveLength(2);
-    expect(ups[0]).toMatch(/up -d --wait --wait-timeout \d+ rustfs postgres$/);
+    expect(ups[0]).toMatch(/up -d --wait --wait-timeout \d+ rustfs postgres elasticmq$/);
     expect(ups[1]).toMatch(/up -d --wait --wait-timeout \d+$/);
     expect(await h.store.getLifecycle()).toEqual(lifecycleRules(h.deps.config));
     expect(status.running).toBe(true);
@@ -155,6 +159,15 @@ describe("up", () => {
     expect(err).toBeInstanceOf(ConflictError);
     expect(String(err)).toMatch(/4318.*ports\.otlp_http/);
     expect(composeCalls(h).some((c) => c.includes("up -d"))).toBe(false);
+  });
+
+  it("refuses to start when the queue endpoint's port is taken, naming queue.endpoint", async () => {
+    const h = harness({}, { isPortFree: (p) => Promise.resolve(p !== 9324) });
+    const err = await createIngestModule(h.deps, h.opts)
+      .up()
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(String(err)).toMatch(/9324.*queue\.endpoint/);
   });
 
   it("does not check ports already held by the stack's own running services", async () => {
@@ -255,6 +268,7 @@ describe("doctor", () => {
       "collector",
       "store",
       "postgres",
+      "queue",
       "retention",
       "otlp_roundtrip",
       "claude_code_settings",
@@ -277,6 +291,15 @@ describe("doctor", () => {
     );
     expect(failed.claude_code_settings).toBe("devstation agents setup");
     expect(failed.shell_hook).toMatch(/shell-init/);
+  });
+
+  it("fails the queue check with a fix when ElasticMQ is down, and skips it for a remote queue endpoint", async () => {
+    const h = harness();
+    const r = await createIngestModule(h.deps, h.opts).doctor();
+    expect(r.checks.find((c) => c.name === "queue")).toMatchObject({ ok: false, skipped: false, fix: "devstation up" });
+    const remote = harness({ queue: { endpoint: "https://sqs.us-east-1.amazonaws.com" } });
+    const r2 = await createIngestModule(remote.deps, remote.opts).doctor();
+    expect(r2.checks.find((c) => c.name === "queue")).toMatchObject({ ok: false, skipped: true });
   });
 
   it("skips the Codex check when Codex is not installed", async () => {

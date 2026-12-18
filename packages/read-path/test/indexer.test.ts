@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import {
@@ -84,6 +86,18 @@ describe("indexer over the recorded fixtures", () => {
     ]);
     const cp = await getJson(store, CHECKPOINT_KEY, CheckpointSchema);
     expect(Object.keys(cp?.prefixes ?? {}).length).toBeGreaterThan(0);
+  });
+
+  it("the day's rollup equals the contract example examples/spend-rollup.json (except updated_at)", async () => {
+    const clock = new FixedClock("2026-12-18T05:00:00Z");
+    const store = memStore(clock);
+    await putAll(store, fixtures());
+    clock.advance(SETTLE);
+    await newIndexer(store, clock).indexOnce();
+    const rollup = await getJson(store, spendRollupKey(new Date("2026-12-18T00:00:00Z")), SpendRollupSchema);
+    const file = path.join(import.meta.dirname, "..", "..", "contracts", "examples", "spend-rollup.json");
+    const example = SpendRollupSchema.parse(JSON.parse(fs.readFileSync(file, "utf8")));
+    expect({ ...rollup, updated_at: null }).toEqual({ ...example, updated_at: null });
   });
 
   it("re-indexing, a lost checkpoint and a rebuild never double count", async () => {

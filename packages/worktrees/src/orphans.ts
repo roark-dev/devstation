@@ -8,6 +8,8 @@ import path from "node:path";
 import { z } from "zod";
 import {
   OrphansSchema,
+  WORKTREE_ID_MAX,
+  WORKTREE_ID_PATTERN,
   appWorktreePrefix,
   templateDatabase,
   type Orphans,
@@ -80,7 +82,9 @@ export async function scanOrphans(ctx: Ctx, reg: Registry): Promise<Scan> {
   const sizes = new Map<string, number>();
   for (const o of await ctx.deps.store.list("app/")) {
     const seg = o.key.split("/")[1];
-    if (seg === undefined || seg === "" || seg === "_unassigned") continue;
+    // Only worktree-shaped segments can be a reaped or unregistered worktree's prefix; `_unassigned`,
+    // `_invalid` and the doctor probe's `_doctor` are the collector's and doctor's own.
+    if (seg === undefined || seg.length > WORKTREE_ID_MAX || !WORKTREE_ID_PATTERN.test(seg)) continue;
     const prefix = `app/${seg}/`;
     if (livePrefixes.has(prefix)) continue;
     sizes.set(prefix, (sizes.get(prefix) ?? 0) + o.size);

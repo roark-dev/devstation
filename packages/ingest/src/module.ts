@@ -13,6 +13,7 @@ import {
   STATE_FILES,
   agentSignalPrefix,
   appSignalPrefix,
+  endpointPort,
   hourPrefix,
   type CollectorStats,
   type DevstationConfig,
@@ -25,7 +26,7 @@ import {
 import { checkClaude, checkCodex } from "./agents.ts";
 import { CONTAINER, renderCollectorConfig, usesLocalStore } from "./collector.ts";
 import { Compose, DEFAULT_COMPOSE_PROJECT_ENV, execFileRunner, isPortFree, type Exec } from "./docker.ts";
-import { DEFAULT_PROJECT, SERVICES, VOLUMES, renderCompose } from "./compose.ts";
+import { DEFAULT_PROJECT, SERVICES, VOLUMES, renderCompose, usesLocalQueue } from "./compose.ts";
 import { otlpLogs, postOtlp, readObjectText } from "./otlp-client.ts";
 import { lifecycleMatches, lifecycleRules, sweep } from "./retention.ts";
 import { hookInstalled, rcLine } from "./shell.ts";
@@ -110,9 +111,10 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
   const collectorFile = path.join(deps.stateDir, STATE_FILES.collectorConfig);
   const compose = new Compose(exec, project, composeFile);
   const local = usesLocalStore(config);
+  const localQueue = usesLocalQueue(config);
   const otlpBase = `http://127.0.0.1:${config.ports.otlp_http}`;
   const rules = lifecycleRules(config);
-  const expected: string[] = [...(local ? [SERVICES.store] : []), SERVICES.postgres, SERVICES.collector];
+  const expected: string[] = [...(local ? [SERVICES.store] : []), SERVICES.postgres, ...(localQueue ? [SERVICES.queue] : []), SERVICES.collector];
 
   /** Lifecycle rules read back and the store is AWS S3: no sweeper needed. Null until checked. */
   let lifecycleTrusted: boolean | null = null;
@@ -124,12 +126,13 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     { port: config.ports.otlp_http, key: "ports.otlp_http", service: SERVICES.collector },
     { port: config.ports.otlp_grpc, key: "ports.otlp_grpc", service: SERVICES.collector },
     { port: config.ports.postgres, key: "ports.postgres", service: SERVICES.postgres },
-    ...(local
+    ...(config.store.endpoint !== null && local
       ? [
-          { port: config.ports.store, key: "ports.store", service: SERVICES.store },
+          { port: endpointPort(config.store.endpoint), key: "store.endpoint", service: SERVICES.store },
           { port: config.ports.store_console, key: "ports.store_console", service: SERVICES.store },
         ]
       : []),
+    ...(localQueue ? [{ port: endpointPort(config.queue.endpoint), key: "queue.endpoint", service: SERVICES.queue }] : []),
   ];
 
   async function runningServices(): Promise<Set<string>> {
@@ -181,6 +184,17 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
       return null;
     } catch (err) {
       return `bucket ${deps.store.bucket} not reachable: ${errText(err)}`;
+    }
+  }
+
+  /** The shared ElasticMQ answers an SQS ListQueues (it accepts unsigned requests). */
+  async function checkQueue(): Promise<string | null> {
+    const url = `${config.queue.endpoint.replace(/\/$/, "")}/?Action=ListQueues`;
+    try {
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(3_000) });
+      return res.ok ? null : `ListQueues at ${config.queue.endpoint} answered HTTP ${res.status}`;
+    } catch (err) {
+      return `SQS endpoint ${config.queue.endpoint} not answering: ${errText(err)}`;
     }
   }
 
@@ -313,6 +327,12 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     add("docker", docker.code === 0, docker.code === 0 ? `Docker ${docker.stdout.trim()}` : `Docker not reachable: ${docker.stderr.trim()}`, "start Docker (colima start)");
 
     for (const c of await health()) add(c.name, c.ok, c.detail ?? "healthy", "devstation up");
+    if (localQueue) {
+      const q = await checkQueue();
+      add("queue", q === null, q ?? `shared ElasticMQ answers at ${config.queue.endpoint}`, "devstation up");
+    } else {
+      add("queue", false, `queue endpoint ${config.queue.endpoint} is not local; not checked`, null, true);
+    }
 
     const lc = await lifecycleState();
     add(

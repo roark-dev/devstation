@@ -208,4 +208,13 @@ describe("report-only mode (reaper.enabled = false, the shipped default)", () =>
     const log = await readReaperLog(deps.stateDir, 100);
     expect(log.filter((e) => e.action === "orphan_reported")).toHaveLength(2);
   });
+
+  it("never reports prefixes that are not worktree ids: the doctor probe, _unassigned, _invalid, uppercase", async () => {
+    for (const seg of ["_doctor", "_unassigned", "_invalid", "Not-An-Id", "a--b", "x".repeat(49)]) {
+      deps.store.objects.set(`app/${seg}/svc/logs/x.json`, { body: new Uint8Array(3), lastModified: new Date() });
+    }
+    deps.store.objects.set("app/ghost-wt/api/logs/x.json", { body: new Uint8Array(10), lastModified: new Date() });
+    const run = await runReaper(ctx, false);
+    expect(run.orphans.prefixes).toEqual([{ prefix: "app/ghost-wt/", bytes: 10 }]);
+  });
 });
