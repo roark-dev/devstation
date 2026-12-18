@@ -32,7 +32,7 @@ for the CLI: `agentsSetup({ home, dryRun })`, `shellInit(shell: "zsh" | "bash")`
   (check before binding) and set them in a test config. Never stop a container or process you did not start.
 - Docker runs in colima, which only shares `/tmp/colima` (writable) and `~/Documents/projects` (read-only) with
   containers. Use named volumes for data and inline Compose `configs: content:` (or `docker cp`) for config files.
-  Note this deviates from DESIGN.md's `~/.devstation/data/rustfs` host volume; report it.
+  This deviates from DESIGN.md's `~/.devstation/data/rustfs` host volume; the owner approved named volumes.
 - Spend real tokens only where a check needs a live agent (M3). Pass telemetry settings per command: Claude
   `--settings '{"env":{...}}'`, Codex `-c otel.*=...`. Never edit the user's files to do it.
 

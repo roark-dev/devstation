@@ -7,8 +7,8 @@ the M7 checks, the eval station.
 
 | Phase | State |
 | --- | --- |
-| 0. Contracts, fixtures, fixture app, daemon skeleton, track directories | **Done.** M0 checks pass as automated tests. Waiting for owner OK on the contracts before Phase 1 |
-| 1. Tracks: Ingest, Worktrees, Read path, UI | Not started. One subagent per track, own git worktree + branch, own directory |
+| 0. Contracts, fixtures, fixture app, daemon skeleton, track directories | **Done.** M0 checks pass as automated tests. Contracts approved and frozen by the owner 2026-12-17 |
+| 1. Tracks: Ingest, Worktrees, Read path, UI | In progress. One subagent per track; worktrees at `../workstation-tracks/<track>` on branches `track/<track>` |
 | 2. Integration, `devstation e2e`, database isolation and failure tests | Not started |
 
 ## Repo layout
@@ -100,7 +100,7 @@ Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 
 | --- | --- |
 | Postgres major version | **18** (owner OK 2026-12-17); pinned `postgres:18.7` |
 | Free 4317/4318 (Jaeger) and 5432 before going live on canonical ports | Owner aware; tests use free ports; settle before going live in Phase 2 |
-| Colima: named volumes (default) vs a writable mount for `~/.devstation/data` | Open, default named volumes |
+| Colima: named volumes vs a writable mount for `~/.devstation/data` | **Named volumes** (owner OK 2026-12-17). Data lives in the colima VM; `colima delete` wipes it; `doctor` should say where it lives |
 | Queue backend for the scaffold | Open; ask when Worktrees reaches queue isolation (needs the scaffold repo path) |
 | Raw API bodies | Off (DESIGN default) |
 | Platform | macOS (this machine) |
