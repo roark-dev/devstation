@@ -9,7 +9,22 @@ the M7 checks, the eval station.
 | --- | --- |
 | 0. Contracts, fixtures, fixture app, daemon skeleton, track directories | **Done.** M0 checks pass as automated tests |
 | 1. Tracks: Ingest, Worktrees, Read path, UI | **Done.** Merged into branch `integration` (track tips 44c87d9, c03724c, 6631454, 72289f4) |
-| 2. Integration, `devstation e2e`, database isolation and failure tests | **Done on branch `integration`, awaiting lead review.** Replay e2e, all six isolation tests and all three failure tests pass as automated daemon-level tests. The live e2e did **not** pass (see "Live e2e") |
+| 2. Integration, `devstation e2e`, database isolation and failure tests | **Done; merged to `main` (fast-forward to `ba8270f`) after lead review.** Replay e2e, all six isolation tests and all three failure tests pass as automated daemon-level tests. **Live `devstation e2e` passed all 7 steps** on 2026-12-18 (lead run, see "Live e2e") |
+| Electron shell | **Merged** (`track/electron` into `integration` at `57fdacb`); M6 desktop checks automated against real Electron 45.8.1 |
+
+## Lead review of Phase 2 (2026-12-18)
+
+Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):
+- `pnpm install --frozen-lockfile` 0; `pnpm lint` 0; `pnpm typecheck` 0; `pnpm schemas --check` 0.
+- `pnpm test`: 35 files, **324 passed**.
+- `pnpm test:int`: 17 files passed, 1 skipped (gated live M3); **76 tests passed, 5 skipped**; one file
+  (`failure.int.test.ts`) failed in `beforeAll`: its stack did not come up within 180 s while the whole suite ran
+  in parallel on a busy colima (~10 other projects' containers running). Re-run alone: **3/3 passed**. Recorded as a
+  load timeout, not a product failure; watch for recurrence.
+- **Bug found and fixed** (`ace4f90`, `ba8270f`): the UI mock's `rebaseTimes` shifted ISO dates by
+  `round(shift / 1 day)` while times moved by the exact shift, so after 16:20 UTC every day the spend rollup's date
+  landed on tomorrow and `/spend` showed nothing (`ui.int.test.ts` failed deterministically). Dates now move by the
+  calendar-day change of `EXAMPLE_NOW`; fast-check property test added.
 
 ## Repo layout
 
@@ -64,8 +79,8 @@ Runtime: Node 24.4 runs `.ts` directly. The web UI is the only build: `pnpm --fi
 
 ## Live e2e
 
-`devstation e2e` (real `claude -p` and `codex exec`, telemetry passed per command from a temp HOME) was run twice,
-the allowed maximum. **It did not pass.**
+**Passed, all 7 steps** (lead run from `main` at `ba8270f`, 2026-12-18 08:39 PST, 22 s; station torn down after;
+codex 14170 in / 5 out, claude-code 2 in / 4 out uncached). History of the two Phase 2 attempts that preceded it:
 1. Run 1 never started: `cli.ts` ran `main` under top-level await and `e2e.ts → station.ts → cli.ts` deadlocked on it
    (no agent ran, no tokens). Fixed: the entry moved to `src/cli-main.ts`; `e2e.int.test.ts` now runs the real bin.
 2. Run 2 passed steps 1–3 (both tools ran in the first worktree in 5.9 s) and failed step 4: "codex session has no
@@ -73,7 +88,7 @@ the allowed maximum. **It did not pass.**
    and the token-bearing records arrive later. Reproduced without tokens (replay with token exports 8 s late: both
    sessions first listed with 0/0). Fixed: step 4 waits for both sessions' totals; the replay now always delivers
    token exports late, so `e2e.int.test.ts` covers this ordering.
-Not re-run because of the two-run cap. Owner: run `devstation e2e` once to confirm.
+Both fixes are confirmed by the passing lead run above.
 
 ## Manual / not automatable here
 
@@ -163,7 +178,9 @@ Not re-run because of the two-run cap. Owner: run `devstation e2e` once to confi
 | Platform | macOS (this machine) |
 | Front-end port slot | Scaffold question; out of scope here |
 | Commits in the primary checkout | Allowed by owner. `.git/claude-allow-primary` opts this repo out of the global `block-primary-checkout-git` hook (opt-out added to the hook, with a test) |
-| `agents setup`, `shell-init`, LaunchAgent on the real HOME | Not done; built and tested against a temp HOME until you say go |
+| `agents setup`, `shell-init`, LaunchAgent on the real HOME | LaunchAgent: **owner OK** (2026-12-18) to install at go-live. `agents setup` and the `~/.zshrc` line: **the owner runs them**; Claude does not edit `~/.claude/settings.json`, `~/.codex/config.toml` or rc files |
+| Freeing canonical ports | **Owner OK** (2026-12-18) to free 4317/4318/5432/9324. 4317/4318 freed themselves (Jaeger exited). 5432: stop `skill-connector-postgres-1` at go-live (undo: `docker start skill-connector-postgres-1`). 9324 is now held by `preview-photo-queue-1` (bookbuilder `preview` worktree, started 2026-12-18 07:58 PST), not the container the OK covered: asked the owner |
+| Electron install and `devstation://` registration | **Owner OK** (2026-12-18). Undo recipe in the Electron section |
 | Before going live | Free 4317/4318 (Jaeger), 5432 (skill-connector-postgres), 9324 (bookbuilder photo-queue) or point config at other ports/endpoints; `pnpm --filter @devstation/ui build`; `devstation agents setup` + `eval "$(devstation shell-init zsh)"` in `~/.zshrc`; write the plist with `installLaunchAgent({ home })` and `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist`; Electron download only if you want the desktop shell; one live `devstation e2e` |
 
 ## Electron (desktop shell, M6)
