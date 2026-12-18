@@ -53,7 +53,7 @@ Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 
   of 10, daemon 4700, 50 KB MCP cap, index under `index/`, name Devstation.
 - Canonical ports kept as defaults at the owner's request: 4317, 4318, 4700, 5432, 9000 (+9001 RustFS console).
 - Pinned images: collector `otel/opentelemetry-collector-contrib:0.167.0`, RustFS `rustfs/rustfs:1.0.7` (latest
-  stable), Postgres `postgres:18.7` (**provisional**: the major version is an owner decision).
+  stable), Postgres `postgres:18.7` (major 18 confirmed by owner).
 - Worktree id path hash: first 4 hex of FNV-1a-32 of the absolute path (DESIGN does not name a hash; FNV keeps the
   contract package browser-safe).
 - Repo names: `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`, max 24 chars; service names same shape, max 31; a manifest has 1–10 services.
@@ -98,13 +98,14 @@ Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 
 
 | Question | Status |
 | --- | --- |
-| Postgres major version (pinned 18.7 provisionally) | Open |
-| Free 4317/4318 (Jaeger) and 5432 before going live on canonical ports | Open, needed in Phase 2 |
+| Postgres major version | **18** (owner OK 2026-12-17); pinned `postgres:18.7` |
+| Free 4317/4318 (Jaeger) and 5432 before going live on canonical ports | Owner aware; tests use free ports; settle before going live in Phase 2 |
 | Colima: named volumes (default) vs a writable mount for `~/.devstation/data` | Open, default named volumes |
 | Queue backend for the scaffold | Open; ask when Worktrees reaches queue isolation (needs the scaffold repo path) |
 | Raw API bodies | Off (DESIGN default) |
 | Platform | macOS (this machine) |
 | Front-end port slot | Scaffold question; out of scope here |
+| Commits in the primary checkout | Allowed by owner. `.git/claude-allow-primary` opts this repo out of the global `block-primary-checkout-git` hook (opt-out added to the hook, with a test) |
 | `agents setup`, `shell-init`, LaunchAgent on the real HOME | Not done; built and tested against a temp HOME until you say go |
 
 ## How to resume
