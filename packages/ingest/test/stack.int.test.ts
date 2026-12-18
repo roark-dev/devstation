@@ -108,6 +108,8 @@ describe("M1. Store and collector", () => {
       expect(rec?.resource["devstation.s3_prefix"]).toBe(prefix);
       expect(Object.keys(rec?.resource ?? {}).filter((k) => k.startsWith("devstation._"))).toEqual([]);
     }
+    // The awss3 exporter names objects `<signal>_<uuidv7>.json.gz` (observed on 0.167.0).
+    for (const r of found.values()) expect(parseRawKey(r.key)?.file).toMatch(/^logs_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}\.json\.gz$/);
     // The three M1 cases by name.
     expect(found.get(marker(0))?.key).toMatch(/^app\/wt1\/api\/logs\/\d{4}\/\d{2}\/\d{2}\/\d{2}\/[^/]+\.json\.gz$/);
     expect(found.get(marker(1))?.key).toMatch(/^agent\/claude-code\/logs\//);

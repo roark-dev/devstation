@@ -226,6 +226,10 @@ importers:
       yaml:
         specifier: ^2.9.1
         version: 2.9.1
+    devDependencies:
+      '@aws-sdk/client-s3':
+        specifier: ^3.1192.0
+        version: 3.1192.0
 
   packages/read-path:
     dependencies:
