@@ -80,6 +80,13 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "queue": {
+                "type": "string",
+                "enum": [
+                  "postgres",
+                  "sqs"
+                ]
               }
             },
             "required": [

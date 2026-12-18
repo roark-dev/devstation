@@ -42,6 +42,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
+        },
+        "queue": {
+          "default": 9324,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         }
       }
     },
@@ -81,6 +87,29 @@
         "force_path_style": {
           "default": true,
           "type": "boolean"
+        }
+      }
+    },
+    "queue": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "default": "http://localhost:9324",
+          "type": "string",
+          "format": "uri"
+        },
+        "region": {
+          "default": "us-east-1",
+          "type": "string"
+        },
+        "access_key_id": {
+          "default": "local",
+          "type": "string"
+        },
+        "secret_access_key": {
+          "default": "local",
+          "type": "string"
         }
       }
     },

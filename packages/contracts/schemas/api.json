@@ -800,13 +800,34 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "queues": {
+                  "default": [],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "namespace": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "namespace"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
                 "databases",
                 "build_databases",
                 "port_blocks",
-                "prefixes"
+                "prefixes",
+                "queues"
               ],
               "additionalProperties": false
             },
@@ -1211,6 +1232,13 @@
                   "type": "string",
                   "minLength": 1
                 }
+              },
+              "queue": {
+                "type": "string",
+                "enum": [
+                  "postgres",
+                  "sqs"
+                ]
               }
             },
             "required": [
@@ -1385,6 +1413,13 @@
                 "type": "string",
                 "minLength": 1
               }
+            },
+            "queue": {
+              "type": "string",
+              "enum": [
+                "postgres",
+                "sqs"
+              ]
             }
           },
           "required": [
@@ -4332,13 +4367,34 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "queues": {
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "namespace": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "namespace"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
             "databases",
             "build_databases",
             "port_blocks",
-            "prefixes"
+            "prefixes",
+            "queues"
           ],
           "additionalProperties": false
         },
@@ -6418,6 +6474,12 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 65535
+                },
+                "queue": {
+                  "default": 9324,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
                 }
               },
               "required": [
@@ -6426,7 +6488,8 @@
                 "daemon",
                 "postgres",
                 "store",
-                "store_console"
+                "store_console",
+                "queue"
               ],
               "additionalProperties": false
             },
@@ -6474,6 +6537,35 @@
                 "access_key_id",
                 "secret_access_key",
                 "force_path_style"
+              ],
+              "additionalProperties": false
+            },
+            "queue": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9324",
+                  "type": "string",
+                  "format": "uri"
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "local",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "local",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "endpoint",
+                "region",
+                "access_key_id",
+                "secret_access_key"
               ],
               "additionalProperties": false
             },
@@ -6734,6 +6826,7 @@
           "required": [
             "ports",
             "store",
+            "queue",
             "postgres",
             "collector",
             "retention",

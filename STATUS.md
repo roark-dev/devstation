@@ -101,7 +101,7 @@ Last gate run (Phase 0 commit): typecheck clean, oxlint clean, eslint clean, 61 
 | Postgres major version | **18** (owner OK 2026-12-17); pinned `postgres:18.7` |
 | Free 4317/4318 (Jaeger) and 5432 before going live on canonical ports | Owner aware; tests use free ports; settle before going live in Phase 2 |
 | Colima: named volumes vs a writable mount for `~/.devstation/data` | **Named volumes** (owner OK 2026-12-17). Data lives in the colima VM; `colima delete` wipes it; `doctor` should say where it lives |
-| Queue backend for the scaffold | Open; ask when Worktrees reaches queue isolation (needs the scaffold repo path) |
+| Queue backend for the scaffold | **SQS, ElasticMQ locally**, as bookbuilder does (owner: bookbuilder is the reference; its ADR 0007). Isolation: one shared ElasticMQ in the stack (`IMAGES.elasticmq`, port 9324); a manifest with `queue: "sqs"` gets namespace = worktree id; queues are `<id>_<name>`; env file adds `DEVSTATION_QUEUE_NAMESPACE` + `DEVSTATION_QUEUE_ENDPOINT`; the reaper deletes queues by prefix `<id>_`; orphan queues are reported only. Port 9324 is held today by bookbuilder's own `photo-queue` container. Adopting it in bookbuilder (read the env vars, create namespaced queues at startup) is scaffold work, out of scope here |
 | Raw API bodies | Off (DESIGN default) |
 | Platform | macOS (this machine) |
 | Front-end port slot | Scaffold question; out of scope here |

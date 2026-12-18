@@ -36,6 +36,11 @@ export const ManifestSchema = z
       })
       .strict(),
     template_inputs: z.array(z.string().min(1)).min(1),
+    /**
+     * Where the repo's job queue lives. Absent or "postgres": in the worktree database, isolated by it.
+     * "sqs": SQS (ElasticMQ locally); the worktree gets a queue namespace and the SQS endpoint in its env file.
+     */
+    queue: z.enum(["postgres", "sqs"]).optional(),
   })
   .strict();
 

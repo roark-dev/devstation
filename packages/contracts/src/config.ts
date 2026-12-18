@@ -19,6 +19,8 @@ export const ConfigSchema = z
         postgres: port.default(5432),
         store: port.default(9000),
         store_console: port.default(9001),
+        /** Shared ElasticMQ (SQS API) for repos with `queue: "sqs"`. */
+        queue: port.default(9324),
       })
       .prefault({}),
     store: z
@@ -30,6 +32,15 @@ export const ConfigSchema = z
         access_key_id: z.string().default("devstation"),
         secret_access_key: z.string().default("devstation-local-secret"),
         force_path_style: z.boolean().default(true),
+      })
+      .prefault({}),
+    /** Shared local SQS endpoint (ElasticMQ). ElasticMQ ignores credentials; the SDK still needs some. */
+    queue: z
+      .object({
+        endpoint: z.url().default("http://localhost:9324"),
+        region: z.string().default("us-east-1"),
+        access_key_id: z.string().default("local"),
+        secret_access_key: z.string().default("local"),
       })
       .prefault({}),
     postgres: z

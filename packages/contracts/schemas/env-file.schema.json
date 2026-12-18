@@ -32,6 +32,10 @@
     "DEVSTATION_QUEUE_NAMESPACE": {
       "type": "string",
       "pattern": "^[a-z0-9_:-]+$"
+    },
+    "DEVSTATION_QUEUE_ENDPOINT": {
+      "type": "string",
+      "format": "uri"
     }
   },
   "required": [

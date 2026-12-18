@@ -193,7 +193,7 @@ describe("registry and config", () => {
   it("an empty config is all defaults, matching examples/config.json", () => {
     const c = ConfigSchema.parse({});
     expect(c).toEqual(example("config.json"));
-    expect(c.ports).toEqual({ otlp_http: 4318, otlp_grpc: 4317, daemon: 4700, postgres: 5432, store: 9000, store_console: 9001 });
+    expect(c.ports).toEqual({ otlp_http: 4318, otlp_grpc: 4317, daemon: 4700, postgres: 5432, store: 9000, store_console: 9001, queue: 9324 });
     expect(c.reaper.enabled).toBe(false);
   });
 
@@ -270,5 +270,88 @@ describe("generated JSON Schemas", () => {
     for (const [file, schema] of Object.entries(buildSchemas())) {
       expect(fs.readFileSync(path.join(root, "schemas", file), "utf8"), file).toBe(render(schema));
     }
+  });
+});
+
+describe("queue isolation contract (SQS / ElasticMQ, reference: bookbuilder ADR 0007)", async () => {
+  const c = await import("../src/index.ts");
+  const segment = fc.stringMatching(/^[a-z][a-z0-9]{0,6}$/);
+
+  it("names a worktree's queues under its namespace with a separator ids never contain", () => {
+    expect(c.queueNamespace("acme-feat-billing-eeda")).toBe("acme-feat-billing-eeda");
+    expect(c.queueName("acme-feat-billing-eeda", "photo-jobs")).toBe("acme-feat-billing-eeda_photo-jobs");
+    expect(c.queueNamePrefix("acme-feat-billing-eeda")).toBe("acme-feat-billing-eeda_");
+  });
+
+  it("one worktree's prefix never matches another worktree's queue names", async () => {
+    await fc.assert(
+      fc.property(segment, fc.string({ maxLength: 40 }), fc.string({ maxLength: 40 }), fc.string(), fc.string(), (repo, b1, b2, p1, p2) => {
+        const a = c.worktreeId(repo, b1, `/w/${p1}`);
+        const b = c.worktreeId(repo, b2, `/w/${p2}`);
+        fc.pre(a !== b);
+        const name = c.queueName(c.queueNamespace(b), "photo-jobs-dead");
+        expect(name.startsWith(c.queueNamePrefix(c.queueNamespace(a)))).toBe(false);
+      }),
+    );
+  });
+
+  it("queue names fit SQS rules (80 chars, [A-Za-z0-9_-]) for local names up to 31 chars", async () => {
+    await fc.assert(
+      fc.property(segment, fc.string({ maxLength: 60 }), fc.stringMatching(/^[a-z0-9-]{1,31}$/), (repo, branch, local) => {
+        const name = c.queueName(c.queueNamespace(c.worktreeId(repo, branch, "/w")), local);
+        expect(name.length).toBeLessThanOrEqual(80);
+        expect(name).toMatch(/^[A-Za-z0-9_-]+$/);
+      }),
+    );
+    expect(() => c.queueName("acme-main-e899", "x".repeat(32))).toThrow();
+    expect(() => c.queueName("acme-main-e899", "bad_name")).toThrow();
+  });
+
+  it("the manifest declares the queue backend; absent means the queue lives in Postgres", () => {
+    const base = JSON.parse(fs.readFileSync(path.join(root, "examples/manifest.json"), "utf8")) as Record<string, unknown>;
+    expect(c.ManifestSchema.parse({ ...base, queue: "sqs" }).queue).toBe("sqs");
+    expect(c.ManifestSchema.parse({ ...base, queue: "postgres" }).queue).toBe("postgres");
+    expect(c.ManifestSchema.parse(base).queue).toBeUndefined();
+    expect(c.ManifestSchema.safeParse({ ...base, queue: "redis" }).success).toBe(false);
+  });
+
+  it("the env file carries the namespace and the SQS endpoint together, after the OTEL variables", () => {
+    const text = c.renderEnvFile({
+      worktree: "acme-feat-billing-eeda",
+      repo: "acme",
+      services: ["api", "worker"],
+      portBase: 41010,
+      databaseUrl: "postgres://devstation:devstation@localhost:5432/wt_acme_feat_billing_eeda",
+      otlpEndpoint: "http://localhost:4318",
+      queueNamespace: "acme-feat-billing-eeda",
+      queueEndpoint: "http://localhost:9324",
+    });
+    const lines = text.trimEnd().split("\n");
+    expect(lines.slice(-2)).toEqual([
+      "DEVSTATION_QUEUE_NAMESPACE=acme-feat-billing-eeda",
+      "DEVSTATION_QUEUE_ENDPOINT=http://localhost:9324",
+    ]);
+    const vars = c.parseEnvFile(text);
+    expect(c.EnvFileSchema.safeParse(vars).success).toBe(true);
+    const withoutEndpoint = Object.fromEntries(Object.entries(vars).filter(([k]) => k !== "DEVSTATION_QUEUE_ENDPOINT"));
+    expect(c.EnvFileSchema.safeParse(withoutEndpoint).success).toBe(false);
+    expect(() => c.renderEnvFile({ worktree: "a-main-0000", repo: "a", services: ["api"], portBase: 41000, databaseUrl: "postgres://u:p@h:1/d", otlpEndpoint: "http://localhost:4318", queueNamespace: "a-main-0000" })).toThrow();
+  });
+
+  it("config defaults the shared ElasticMQ to the canonical port, and the image is pinned", () => {
+    const cfg = c.ConfigSchema.parse({});
+    expect(cfg.ports.queue).toBe(9324);
+    expect(cfg.queue).toEqual({ endpoint: "http://localhost:9324", region: "us-east-1", access_key_id: "local", secret_access_key: "local" });
+    expect(c.IMAGES.elasticmq).toBe("softwaremill/elasticmq-native:1.6.15");
+  });
+});
+
+describe("orphan queues are reported, never deleted (shared broker may hold other projects' queues)", async () => {
+  const c = await import("../src/index.ts");
+  it("defaults to none and accepts named queues with their namespace", () => {
+    const base = { databases: [], build_databases: [], port_blocks: [], prefixes: [] };
+    expect(c.OrphansSchema.parse(base).queues).toEqual([]);
+    const q = { name: "acme-feat-old-1234_photo-jobs", namespace: "acme-feat-old-1234" };
+    expect(c.OrphansSchema.parse({ ...base, queues: [q] }).queues).toEqual([q]);
   });
 });
