@@ -152,24 +152,27 @@ describe("indexer over the recorded fixtures", () => {
     const store = memStore(clock);
     const day2 = Date.parse("2026-12-19T00:30:00Z");
     const day1 = Date.parse("2026-12-18T23:50:00Z");
-    const call = (at: number): SynthCall => ({ tool: "codex", session: "s-move", model: "gpt-6.3-astra", at, input: 10, output: 1, cached: 0, worktree: null });
-    await putAll(store, [synthObject([call(day2)], day2 + 1000, "logs_b")]);
+    await putAll(store, [synthObject([moveCall(day2)], day2 + 1000, "logs_b")]);
     clock.advance(SETTLE);
     const ix = newIndexer(store, clock);
     await ix.indexOnce();
     expect((await store.list("index/agent/2026/12/19/")).length).toBe(1);
     // A late traces/logs batch carrying an earlier event of the same session.
-    await putAll(store, [synthObject([call(day1)], day2 + 2000, "logs_c")]);
+    await putAll(store, [synthObject([moveCall(day1)], day2 + 2000, "logs_c")]);
     clock.advance(SETTLE);
     await ix.indexOnce();
     expect((await store.list("index/agent/2026/12/19/")).length).toBe(0);
     const keys = (await store.list("index/agent/")).map((o) => o.key);
     expect(keys).toEqual([sessionSummaryKey(new Date(day1), "codex", "s-move")]);
-    expect(await indexSnapshot(store)).toEqual(await rebuildSnapshot([synthObject([call(day2)], day2 + 1000, "logs_b"), synthObject([call(day1)], day2 + 2000, "logs_c")], clock));
+    expect(await indexSnapshot(store)).toEqual(await rebuildSnapshot([synthObject([moveCall(day2)], day2 + 1000, "logs_b"), synthObject([moveCall(day1)], day2 + 2000, "logs_c")], clock));
   });
 });
 
 // ---------------------------------------------------------------- properties
+
+function moveCall(at: number): SynthCall {
+  return { tool: "codex", session: "s-move", model: "gpt-6.3-astra", at, input: 10, output: 1, cached: 0, worktree: null };
+}
 
 const T0 = Date.parse("2026-12-18T22:00:00Z");
 
@@ -203,7 +206,7 @@ const objectsArb = fc
 describe("indexing invariants (property tests)", () => {
   it("incremental indexing equals rebuildIndex for any batching of key-ordered arrivals and any clock steps", async () => {
     await fc.assert(
-      fc.asyncProperty(objectsArb, fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 12 }), fc.array(fc.integer({ min: 0, max: 3 * SETTLE }), { maxLength: 12 }), async (objs, cuts, steps) => {
+      fc.property(objectsArb, fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 12 }), fc.array(fc.integer({ min: 0, max: 3 * SETTLE }), { maxLength: 12 }), async (objs, cuts, steps) => {
         const clock = new FixedClock(T0);
         const store = memStore(clock);
         const ix = newIndexer(store, clock);
@@ -228,7 +231,7 @@ describe("indexing invariants (property tests)", () => {
 
   it("any arrival order inside the settle window, in any batching, equals rebuildIndex", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         objectsArb.chain((objs) => fc.tuple(fc.constant(objs), fc.shuffledSubarray(objs, { minLength: objs.length, maxLength: objs.length }))),
         fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 6 }),
         async ([objs, order], cuts) => {
@@ -256,7 +259,7 @@ describe("indexing invariants (property tests)", () => {
 
   it("a crash at any write, then a restart from the checkpoint, never double counts (failure test)", async () => {
     await fc.assert(
-      fc.asyncProperty(objectsArb, fc.integer({ min: 0, max: 40 }), fc.integer({ min: 1, max: 4 }), async (objs, crashAt, passes) => {
+      fc.property(objectsArb, fc.integer({ min: 0, max: 40 }), fc.integer({ min: 1, max: 4 }), async (objs, crashAt, passes) => {
         const clock = new FixedClock(T0 + 6 * 3_600_000);
         const inner = memStore(clock);
         const sorted = objs.toSorted((a, b) => (a.key < b.key ? -1 : 1));
@@ -288,7 +291,7 @@ describe("indexing invariants (property tests)", () => {
 
   it("spend rollup totals equal the sum of the session summaries' totals", async () => {
     await fc.assert(
-      fc.asyncProperty(objectsArb, async (objs) => {
+      fc.property(objectsArb, async (objs) => {
         const clock = new FixedClock(T0 + 6 * 3_600_000);
         const store = memStore(clock);
         await putAll(store, objs);

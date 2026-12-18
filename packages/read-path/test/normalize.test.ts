@@ -48,6 +48,13 @@ interface ExpectedCodex {
   worktree_tags: string[];
 }
 
+function sessionIds(tool: AgentTool): Set<string> {
+  return new Set(recordsOf(tool).flatMap(({ rec }) => {
+    const s = sessionIdOf(tool, rec);
+    return s === null ? [] : [s];
+  }));
+}
+
 const expected = expectedCounts() as { "claude-code": ExpectedClaude; codex: ExpectedCodex };
 const sum = (xs: readonly (number | null)[]): number => xs.reduce<number>((a, b) => a + (b ?? 0), 0);
 
@@ -115,9 +122,8 @@ describe("token normalization against the recorded fixtures", () => {
   });
 
   it("session ids: session.id for Claude Code, conversation.id for Codex", () => {
-    const ids = (tool: AgentTool) => new Set(recordsOf(tool).map(({ rec }) => sessionIdOf(tool, rec)).filter((s) => s !== null));
-    expect(ids("claude-code")).toEqual(new Set([expected["claude-code"].session_id]));
-    expect(ids("codex")).toEqual(new Set([expected.codex.conversation_id]));
+    expect(sessionIds("claude-code")).toEqual(new Set([expected["claude-code"].session_id]));
+    expect(sessionIds("codex")).toEqual(new Set([expected.codex.conversation_id]));
   });
 
   it("classifies the captured events", () => {
@@ -139,11 +145,11 @@ describe("token normalization against the recorded fixtures", () => {
     expect(prompt && classify("claude-code", prompt.rec).name).toBe("claude_code.user_prompt");
   });
 
-  it("codex cost is non-negative, monotone in every count, and uses long-context rates above 272K input", () => {
+  it("codex cost is non-negative, monotone in every count, and uses long-context rates above 272K input", async () => {
     const astra = CODEX_PRICES["gpt-6.3-astra"];
     expect(astra).toBeDefined();
     const nat = fc.integer({ min: 0, max: 200_000 });
-    fc.assert(
+    await fc.assert(
       fc.property(nat, nat, nat, nat, (input, cached, output, extra) => {
         const base = { input, cached, cacheWrite: 0, output, totalInput: input + cached };
         const c = codexCost("gpt-6.3-astra", base);

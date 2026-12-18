@@ -16,7 +16,7 @@ import { parseObjectJson } from "../src/decode.ts";
 
 export class FixedClock implements Clock {
   t: number;
-  constructor(at: string | Date) {
+  constructor(at: string | number | Date) {
     this.t = new Date(at).getTime();
   }
   now(): Date {
@@ -25,7 +25,7 @@ export class FixedClock implements Clock {
   advance(ms: number): void {
     this.t += ms;
   }
-  set(at: string | Date): void {
+  set(at: string | number | Date): void {
     this.t = new Date(at).getTime();
   }
 }

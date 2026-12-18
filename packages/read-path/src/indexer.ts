@@ -26,6 +26,7 @@ import {
   type Logger,
   type SessionSummary,
   type StoreClient,
+  type SpendRollupRow,
   type StoreObject,
 } from "@devstation/contracts";
 import { decodeObject } from "./decode.ts";
@@ -38,7 +39,6 @@ import {
   rollupFromRows,
   rollupMatchesSummary,
   rowsFromRollup,
-  sessionKeyOf,
   sessionRollupByModel,
   type RollupDays,
   type SessionDelta,
@@ -113,6 +113,14 @@ function resumeKey(cp: Checkpoint | null, signalPrefix: string): string | undefi
     if (p.startsWith(signalPrefix) && (best === undefined || v.last_key > best)) best = v.last_key;
   }
   return best;
+}
+
+function summaryDays(s: SessionSummary | null): string[] {
+  return s === null ? [] : daysBetween(new Date(s.started_at), new Date(s.last_seen_at));
+}
+
+function deltaDays(ds: readonly SessionDelta[]): string[] {
+  return ds.flatMap((d) => d.rows.map((r) => r.at.slice(0, 10)));
 }
 
 export class Indexer {
@@ -256,13 +264,9 @@ export class Indexer {
           if (loadedDays.has(day)) continue;
           loadedDays.add(day);
           const r = await getJson(store, spendRollupKey(new Date(`${day}T00:00:00Z`)), SpendRollupSchema);
-          days.set(day, r === null ? new Map() : rowsFromRollup(r));
+          days.set(day, r === null ? new Map<string, SpendRollupRow>() : rowsFromRollup(r));
         }
       };
-      const summaryDays = (s: SessionSummary | null): string[] =>
-        s === null ? [] : daysBetween(new Date(s.started_at), new Date(s.last_seen_at));
-      const deltaDays = (ds: readonly SessionDelta[]): string[] =>
-        ds.flatMap((d) => d.rows.map((r) => r.at.slice(0, 10)));
 
       const dirtyDays = new Set<string>();
       const updated = new Map<string, { previousKey: string | undefined; summary: SessionSummary }>();
@@ -293,7 +297,7 @@ export class Indexer {
 
       // Write order: rollups, summaries, checkpoint (see the module comment).
       for (const day of [...dirtyDays].toSorted()) {
-        await putJson(store, spendRollupKey(new Date(`${day}T00:00:00Z`)), rollupFromRows(day, days.get(day) ?? new Map(), nowIso));
+        await putJson(store, spendRollupKey(new Date(`${day}T00:00:00Z`)), rollupFromRows(day, days.get(day) ?? new Map<string, SpendRollupRow>(), nowIso));
       }
       for (const [sk, { previousKey, summary }] of updated) {
         const key = sessionSummaryKey(new Date(summary.started_at), summary.tool, summary.session_id);
@@ -330,7 +334,7 @@ export class Indexer {
       const written = new Set<string>();
       for (const day of [...days.keys()].toSorted()) {
         const key = spendRollupKey(new Date(`${day}T00:00:00Z`));
-        await putJson(store, key, rollupFromRows(day, days.get(day) ?? new Map(), nowIso));
+        await putJson(store, key, rollupFromRows(day, days.get(day) ?? new Map<string, SpendRollupRow>(), nowIso));
         written.add(key);
       }
       const map = new Map<string, string>();
