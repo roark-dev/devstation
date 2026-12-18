@@ -117,6 +117,8 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
   /** Lifecycle rules read back and the store is AWS S3: no sweeper needed. Null until checked. */
   let lifecycleTrusted: boolean | null = null;
   const lastOk = new Map<CheckName, boolean>();
+  /** Set by `down()`: a stack stopped on purpose is not an outage. Cleared by `up()`. */
+  let stopped = false;
 
   const published = (): { port: number; key: string; service: string }[] => [
     { port: config.ports.otlp_http, key: "ports.otlp_http", service: SERVICES.collector },
@@ -194,7 +196,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     const checks = names.map((name, i): ServiceCheck => ({ name, ok: results[i] === null, checked_at: at, detail: results[i] ?? null }));
     for (const c of checks) {
       const before = lastOk.get(c.name) ?? true;
-      if (before && !c.ok && c.name !== "postgres") {
+      if (before && !c.ok && !stopped && c.name !== "postgres") {
         deps.notify({
           level: "error",
           title: c.name === "collector" ? "Collector is down" : "Telemetry store is down",
@@ -236,6 +238,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
 
   async function up(): Promise<StackStatus> {
     const deadline = Date.now() + upTimeoutMs;
+    stopped = false;
     const waitSecs = String(Math.ceil(upTimeoutMs / 1000));
     const running = await runningServices();
     for (const p of published()) {
@@ -265,6 +268,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
   }
 
   async function down(): Promise<StackStatus> {
+    stopped = true;
     const r = fs.existsSync(composeFile) ? await compose.run(["down"]) : await exec("docker", ["compose", "-p", project, "down"]);
     if (r.code !== 0) throw new Error(`docker compose down failed (${r.code}): ${r.stderr.trim()}`);
     return status();

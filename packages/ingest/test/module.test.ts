@@ -200,6 +200,21 @@ describe("health", () => {
   });
 });
 
+describe("health after down", () => {
+  it("does not notify for a stack that was stopped on purpose, and notifies again after the next up", async () => {
+    const h = harness();
+    const m = createIngestModule(h.deps, h.opts);
+    await m.up();
+    await m.down();
+    await m.health();
+    expect(h.notes).toEqual([]);
+    await m.up();
+    h.collectorUp.value = false;
+    await m.health();
+    expect(h.notes).toHaveLength(1);
+  });
+});
+
 describe("sweepRetention", () => {
   const old = new Date(NOW.getTime() - 30 * 86_400_000);
 
