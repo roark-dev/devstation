@@ -12,7 +12,9 @@
     "build": "node scripts/build.ts",
     "build:shell": "node scripts/build.ts --shell",
     "mock": "node scripts/mock.ts",
-    "shell": "node scripts/build.ts --shell && electron shell/dist/main.mjs"
+    "shell": "node scripts/build.ts --shell && electron shell/dist/main.mjs",
+    "package": "node scripts/package-app.ts",
+    "install-app": "node scripts/package-app.ts --install"
   },
   "dependencies": {
     "@devstation/contracts": "workspace:*",

@@ -40,6 +40,8 @@ Gates: `pnpm lint`, `pnpm typecheck`.
 | Bundle the Electron shell to `shell/dist/main.mjs` | `pnpm --filter @devstation/ui build:shell` |
 | Download the Electron binary once (~120 MB zip, checksum-verified; Electron 45 has no postinstall, so no build-script approval) | `pnpm --filter @devstation/ui exec install-electron` |
 | Run the shell (against the mock: `DEVSTATION_URL=<mock url>` in front) | `pnpm --filter @devstation/ui shell` |
+| Build `Devstation.app` (macOS; default `shell/dist/`) | `pnpm --filter @devstation/ui run package` |
+| Rebuild, reinstall to `~/Applications` and launch (quit it first) | `pnpm --filter @devstation/ui run install-app` |
 | Undo the `devstation://` registration with macOS (every shell launch registers it) | see STATUS.md, Electron |
 
 The shell finds the daemon at `DEVSTATION_URL`, else `ports.daemon` in `$DEVSTATION_HOME/config.json`, else
