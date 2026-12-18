@@ -11,6 +11,7 @@ the M7 checks, the eval station.
 | 1. Tracks: Ingest, Worktrees, Read path, UI | **Done.** Merged into branch `integration` (track tips 44c87d9, c03724c, 6631454, 72289f4) |
 | 2. Integration, `devstation e2e`, database isolation and failure tests | **Done; merged to `main` (fast-forward to `ba8270f`) after lead review.** Replay e2e, all six isolation tests and all three failure tests pass as automated daemon-level tests. **Live `devstation e2e` passed all 7 steps** on 2026-12-18 (lead run, see "Live e2e") |
 | Electron shell | **Merged** (`track/electron` into `integration` at `57fdacb`); M6 desktop checks automated against real Electron 45.8.1 |
+| Devstation.app + Dock tile | **Installed** on this Mac from `track/dock-app`; see "Devstation.app in the Dock" |
 
 ## Public repo (2026-12-18)
 
@@ -230,7 +231,8 @@ Verified by `packages/ui/test/electron.int.test.ts` (real Electron, Playwright `
 
 Not verified: the macOS notification banner itself (tests record the shell's real `Notification` objects and fire
 their `click`; an unsigned Electron's banner and permission prompt were not checked); a real click from Finder or a
-browser on a `devstation://` link; the dock icon (the stock Electron icon and name show).
+browser on a `devstation://` link; the dock icon (the stock Electron icon and name show under `pnpm … shell`; the
+installed `Devstation.app` has its own, see "Devstation.app in the Dock").
 
 Protocol registration: every shell launch, tests included, calls `setAsDefaultProtocolClient("devstation")` (owner
 approved). On macOS that maps `devstation://` to bundle id `com.github.electron`, i.e. the unpackaged `Electron.app`
@@ -248,6 +250,82 @@ Electron then sets the scheme's handler to "None" (checked: `NSWorkspace URLForA
 A run without `--user-data-dir` keeps Chromium state in `~/Library/Application Support/Electron` (the app is unnamed);
 the tests pass a private temp dir. Note `pnpm … shell -- --flag` forwards the `--`, after which Chromium ignores
 switches.
+
+## Devstation.app in the Dock (2026-12-18, branch `track/dock-app`)
+
+Installed at `~/Applications/Devstation.app`, with a Dock tile, and it is the `devstation://` handler. It connects to
+the live daemon (`DEVSTATION_URL`, else `~/.devstation/config.json`, else 127.0.0.1:4700) and never starts or stops it.
+
+**Rebuild and reinstall after code changes** (quit Devstation first; the script refuses while it runs):
+
+```sh
+pnpm --filter @devstation/ui run install-app
+```
+
+It bundles the shell, builds the icon, assembles the app in a temp dir, replaces `~/Applications/Devstation.app`
+(only if that path holds a `dev.devstation.app` bundle), registers it with Launch Services (`lsregister -f`) and
+launches it once, which re-registers `devstation://` to it. The Dock tile points at the path, so it survives.
+`pnpm --filter @devstation/ui run package [-- --out DIR]` only builds the app (default `packages/ui/shell/dist/`).
+Needs the Electron binary in this checkout (`pnpm --filter @devstation/ui exec install-electron`).
+
+Decisions and versions:
+- **Hand-assembled bundle, no new dependency** (`packages/ui/src/app-bundle.ts`, script `scripts/package-app.ts`):
+  `ditto` the installed, checksum-verified Electron.app, rename the executable to `Devstation`, put `main.mjs` and a
+  `package.json` (`productName: Devstation`) in `Contents/Resources/app/`, drop `default_app.asar` and its
+  `ElectronAsarIntegrity` entry, rewrite Info.plist via `plutil`, re-sign ad hoc (`codesign --force --deep -s -`, as
+  the stock Electron is ad-hoc signed) and `codesign --verify --deep --strict`. Chosen over `@electron/packager`
+  because it needs no new dependency tree or release-age pin, downloads nothing, and the bundled Electron is by
+  construction the lockfile's. Helper apps keep their stock `Electron Helper*` names (Electron finds them by its
+  product name; verified: renderer and GPU helpers start and the page loads).
+- **Electron 45.8.1** (unchanged, lockfile). App version 0.1.0 (from `packages/ui/package.json`).
+- Info.plist: `CFBundleName`/`CFBundleDisplayName`/`CFBundleExecutable` `Devstation`, `CFBundleIdentifier`
+  `dev.devstation.app`, `CFBundleIconFile` `Devstation.icns`, `CFBundleURLTypes` declaring `devstation`.
+- Icon: original SVG `packages/ui/assets/icon.svg` → Quick Look (`qlmanage -t -s 1024`) → `sips` → `iconutil`.
+  The `.icns` is generated at build time, not committed. App data lives in `~/Library/Application Support/Devstation`.
+
+Verified:
+- Unit `packages/ui/test/app-bundle.test.ts` (Info.plist rewrite incl. a fast-check property that all other keys are
+  kept, scheme equals the shell's `DEEP_LINK_SCHEME`, manifest, iconset names/sizes).
+- Int `packages/ui/test/app-bundle.int.test.ts` (`pnpm test:int packages/ui/test/app-bundle.int.test.ts`): assembles
+  into a temp dir, checks plist/files/signature and Electron framework version = the `electron` package's, launches it
+  via Playwright `_electron` against the mock daemon (`getName()` Devstation, `isPackaged`, overview loads), then
+  `lsregister -u` and deletes the temp bundle. Passed.
+- Installed app: `open -a ~/Applications/Devstation.app` → process
+  `~/Applications/Devstation.app/Contents/MacOS/Devstation`, System Events name `Devstation`, one window,
+  TCP connections to 127.0.0.1:4700. Playwright against the installed executable (private `--user-data-dir`, no
+  `DEVSTATION_URL`): Electron 45.8.1, URL `http://127.0.0.1:4700/`, title `Overview · Devstation`, live storage and
+  pipeline health shown, no page errors.
+- Launch Services: `NSWorkspace URLForApplicationToOpenURL(devstation://overview)` →
+  `~/Applications/Devstation.app`, the only candidate.
+- Dock: `defaults read com.apple.dock persistent-apps` contains `file://$HOME/Applications/Devstation.app/`
+  (35 → 36 tiles, added once). Dock prefs were backed up first with `defaults export com.apple.dock`.
+
+Not verified: a real click on the Dock tile (needs a human; `open -a` stands in for it); a screenshot via
+`screencapture` (no Screen Recording permission here; Playwright's page screenshot was used instead); the
+notification banner under the new bundle id; how the tile looks at Dock size (the icns was only checked as a
+1024 px render).
+
+Caveat: the dev shell (`pnpm --filter @devstation/ui shell`) and `electron.int.test.ts` run bare Electron, which calls
+`setAsDefaultProtocolClient` and re-points `devstation://` at `com.github.Electron`. Launch Devstation from the Dock
+once afterwards to take it back.
+
+Undo:
+
+```sh
+osascript -e 'quit app "Devstation"'
+# Dock tile (removes only this tile, keeps every other change)
+defaults export com.apple.dock - | python3 -c '
+import os, plistlib, sys
+d = plistlib.loads(sys.stdin.buffer.read())
+url = "file://" + os.path.expanduser("~/Applications/Devstation.app/")
+d["persistent-apps"] = [t for t in d["persistent-apps"] if t.get("tile-data", {}).get("file-data", {}).get("_CFURLString") != url]
+sys.stdout.buffer.write(plistlib.dumps(d))' > /tmp/dock.plist && defaults import com.apple.dock /tmp/dock.plist && killall Dock
+# App and its protocol handler: unregister, then delete. No other app declares devstation://, so links then open nothing.
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u ~/Applications/Devstation.app
+rm -rf ~/Applications/Devstation.app ~/Library/Application\ Support/Devstation
+```
+
+The Dock tile removal was dry-run (finds exactly that one tile); the app/handler undo was not executed.
 
 ## How to resume
 
