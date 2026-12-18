@@ -18,7 +18,7 @@ import {
   type RepoEntry,
   type WorktreeEntry,
 } from "@devstation/contracts";
-import { errorMessage, nowIso, type Ctx } from "./context.ts";
+import { errorMessage, nowIso, queueFor, type Ctx } from "./context.ts";
 import { envVars, writeEnvFile } from "./envfile.ts";
 import {
   commonDir,
@@ -80,7 +80,7 @@ export async function registerEntry(ctx: Ctx, repo: RepoEntry, wtPath: string, b
       flags: [],
       keep_until: null,
       missing_since: null,
-      queue_namespace: ctx.queue.allocate(id),
+      queue_namespace: queueFor(ctx, repo.manifest).allocate(id),
       reap: null,
       reaped_at: null,
     };

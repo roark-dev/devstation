@@ -13,7 +13,8 @@ import {
   type Orphans,
   type Registry,
 } from "@devstation/contracts";
-import { log, nowIso, type Ctx } from "./context.ts";
+import { errorMessage, log, nowIso, type Ctx } from "./context.ts";
+import { orphanQueues, usesSqs } from "./queue.ts";
 import { isNotFound, writeAtomic } from "./registry.ts";
 import type { ReaperMode } from "./reaper.ts";
 
@@ -38,7 +39,33 @@ async function readState(ctx: Ctx): Promise<OrphanState> {
 const BUILD_DB = /^tpl_[a-z0-9_]+_build$/;
 
 /** What exists that the registry does not account for, with each item's state key. */
-export async function scanOrphans(ctx: Ctx, reg: Registry): Promise<{ dbs: string[]; builds: string[]; ports: { port_base: number; worktree: string }[]; prefixes: { prefix: string; bytes: number }[] }> {
+type Scan = {
+  dbs: string[];
+  builds: string[];
+  ports: { port_base: number; worktree: string }[];
+  prefixes: { prefix: string; bytes: number }[];
+  queues: { name: string; namespace: string }[];
+};
+
+/**
+ * `<namespace>_*` queues on the shared broker with no active registry entry. The broker is only
+ * contacted when some repo uses SQS; if it is unreachable the queue scan is skipped with a warning
+ * so the rest of the sweep still runs.
+ */
+async function scanQueues(ctx: Ctx, reg: Registry): Promise<Scan["queues"]> {
+  const needed = reg.repos.some((r) => usesSqs(r.manifest)) || reg.worktrees.some((w) => w.queue_namespace !== null);
+  if (!needed) return [];
+  const live = reg.worktrees.filter((w) => w.status !== "reaped");
+  const active = new Set([...live.map((w) => w.id), ...live.flatMap((w) => (w.queue_namespace === null ? [] : [w.queue_namespace]))]);
+  try {
+    return orphanQueues(await ctx.broker().listQueueNames(), active);
+  } catch (err) {
+    ctx.deps.log.warn("orphan sweep: could not list SQS queues", { error: errorMessage(err) });
+    return [];
+  }
+}
+
+export async function scanOrphans(ctx: Ctx, reg: Registry): Promise<Scan> {
   const live = reg.worktrees.filter((w) => w.status !== "reaped");
   const accounted = new Set(live.map((w) => w.database));
   const templates = new Set(reg.repos.map((r) => templateDatabase(r.name)));
@@ -59,7 +86,7 @@ export async function scanOrphans(ctx: Ctx, reg: Registry): Promise<{ dbs: strin
     sizes.set(prefix, (sizes.get(prefix) ?? 0) + o.size);
   }
   const prefixes = [...sizes].map(([prefix, bytes]) => ({ prefix, bytes })).toSorted((a, b) => a.prefix.localeCompare(b.prefix));
-  return { dbs, builds, ports, prefixes };
+  return { dbs, builds, ports, prefixes, queues: await scanQueues(ctx, reg) };
 }
 
 /** Current orphans without changing anything. */
@@ -69,7 +96,7 @@ export async function findOrphans(ctx: Ctx): Promise<Orphans> {
   return toOrphans(ctx, await scanOrphans(ctx, reg), state);
 }
 
-function toOrphans(ctx: Ctx, scan: Awaited<ReturnType<typeof scanOrphans>>, state: OrphanState): Orphans {
+function toOrphans(ctx: Ctx, scan: Scan, state: OrphanState): Orphans {
   const now = nowIso(ctx);
   const graceMs = ctx.deps.config.reaper.orphan_grace_minutes * 60_000;
   const seen = (k: string): string => state.first_seen[k] ?? now;
@@ -82,13 +109,15 @@ function toOrphans(ctx: Ctx, scan: Awaited<ReturnType<typeof scanOrphans>>, stat
     build_databases: scan.builds.map((name) => ({ name, first_seen_at: seen(`db:${name}`) })),
     port_blocks: scan.ports,
     prefixes: scan.prefixes,
+    queues: scan.queues,
   });
 }
 
 /**
  * Reports new orphans (log + notification) and, in `enabled` mode, removes orphaned databases and
  * port blocks once their grace period has passed, and leftover template build databases at once.
- * Unregistered `app/` prefixes are only reported. `dry_run` changes nothing.
+ * Unregistered `app/` prefixes and orphan namespace queues are only reported (the shared broker
+ * may hold queues devstation did not create). `dry_run` changes nothing.
  */
 export async function sweepOrphans(ctx: Ctx, mode: ReaperMode): Promise<Orphans> {
   const reg = await ctx.registry.read();
@@ -103,6 +132,7 @@ export async function sweepOrphans(ctx: Ctx, mode: ReaperMode): Promise<Orphans>
     ...scan.builds.map((n) => `db:${n}`),
     ...scan.ports.map((p) => `port:${p.worktree}`),
     ...scan.prefixes.map((p) => `prefix:${p.prefix}`),
+    ...scan.queues.map((q) => `queue:${q.name}`),
   ];
   const next: OrphanState = { first_seen: {} };
   const fresh: string[] = [];

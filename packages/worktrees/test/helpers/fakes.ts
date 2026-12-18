@@ -14,6 +14,30 @@ import type { GhClient, PrInfo, PrLookup } from "../../src/gh.ts";
 import type { DatabaseInfo, PgAdmin } from "../../src/pg.ts";
 import { managedIdent } from "../../src/pg.ts";
 import type { PortProbe } from "../../src/ports.ts";
+import type { BrokerQueue } from "../../src/queue.ts";
+import { queueNamePrefix, queueNamespace } from "@devstation/contracts";
+
+/** In-memory SQS broker: queue names only. */
+export class FakeSqs implements BrokerQueue {
+  readonly kind = "sqs";
+  readonly queues = new Set<string>();
+  readonly deleted: string[] = [];
+  allocate(id: string): string {
+    return queueNamespace(id);
+  }
+  listQueueNames(prefix = ""): Promise<string[]> {
+    return Promise.resolve([...this.queues].filter((q) => q.startsWith(prefix)).toSorted());
+  }
+  deleteNamespace(ns: string): Promise<void> {
+    for (const q of this.queues) {
+      if (q.startsWith(queueNamePrefix(ns))) {
+        this.queues.delete(q);
+        this.deleted.push(q);
+      }
+    }
+    return Promise.resolve();
+  }
+}
 
 export class FakePg implements PgAdmin {
   readonly dbs = new Map<string, { is_template: boolean; allow_connections: boolean; from: string | null }>();

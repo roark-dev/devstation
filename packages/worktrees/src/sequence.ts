@@ -73,7 +73,8 @@ async function perform(ctx: Ctx, e: WorktreeEntry, step: ReapStep, defaultBranch
     }
     case "queue_deleted": {
       if (e.queue_namespace === null) return null;
-      await ctx.queue.deleteNamespace(e.queue_namespace);
+      // only a broker queue has a namespace; a Postgres queue went with the database
+      await ctx.broker().deleteNamespace(e.queue_namespace);
       return e.queue_namespace;
     }
     case "app_prefix_deleted": {

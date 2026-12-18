@@ -168,7 +168,7 @@ export async function runReaper(ctx: Ctx, dryRun: boolean): Promise<ReapRun> {
     }
   }
 
-  let orphans: ReapRun["orphans"] = { databases: [], build_databases: [], port_blocks: [], prefixes: [] };
+  let orphans: ReapRun["orphans"] = { databases: [], build_databases: [], port_blocks: [], prefixes: [], queues: [] };
   try {
     orphans = await sweepOrphans(ctx, mode);
   } catch (err) {

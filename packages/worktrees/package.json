@@ -7,6 +7,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-sqs": "^3.1193.0",
     "@devstation/contracts": "workspace:*",
     "@devstation/store": "workspace:*",
     "pg": "^8.23.1",

@@ -25,14 +25,14 @@ export interface TestRepo {
 }
 
 /** Creates `<base>/origin.git` and `<base>/fixture` (branch main, pushed). */
-export function makeFixtureRepo(base: string, name = "fixture"): TestRepo {
+export function makeFixtureRepo(base: string, name = "fixture", queue?: "postgres" | "sqs"): TestRepo {
   const remote = path.join(base, "origin.git");
   const root = path.join(base, name);
   sh(base, "init", "-q", "--bare", "-b", "main", remote);
   fs.mkdirSync(root);
   for (const d of ["src", "migrations", "seed"]) fs.cpSync(path.join(fixtureApp, d), path.join(root, d), { recursive: true });
   const manifest = JSON.parse(fs.readFileSync(path.join(fixtureApp, "devstation.json"), "utf8")) as Record<string, unknown>;
-  fs.writeFileSync(path.join(root, "devstation.json"), `${JSON.stringify({ ...manifest, name }, null, 2)}\n`);
+  fs.writeFileSync(path.join(root, "devstation.json"), `${JSON.stringify({ ...manifest, name, ...(queue === undefined ? {} : { queue }) }, null, 2)}\n`);
   fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify({ name, private: true, type: "module" }, null, 2)}\n`);
   fs.writeFileSync(path.join(root, ".gitignore"), ".env.devstation\nnode_modules/\n");
   sh(root, "init", "-q", "-b", "main");

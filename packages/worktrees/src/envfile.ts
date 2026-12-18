@@ -31,6 +31,7 @@ export function envInput(entry: WorktreeEntry, repo: RepoEntry, config: Devstati
     databaseUrl: pgUrl(config, database),
     otlpEndpoint: `http://localhost:${config.ports.otlp_http}`,
     queueNamespace: entry.queue_namespace,
+    queueEndpoint: entry.queue_namespace === null ? null : config.queue.endpoint,
   };
 }
 

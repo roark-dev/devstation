@@ -4,11 +4,11 @@
  */
 import { spawn } from "node:child_process";
 import path from "node:path";
-import { STATE_FILES, type ModuleDeps, type ReapStep, type ReaperLogEntry } from "@devstation/contracts";
+import { STATE_FILES, type ModuleDeps, type ReapStep, type ReaperLogEntry, type RepoEntry } from "@devstation/contracts";
 import { GhCli, type GhClient } from "./gh.ts";
 import { PgClientAdmin, pgConnection, type PgAdmin } from "./pg.ts";
 import { netProbe, type PortProbe } from "./ports.ts";
-import { postgresQueue, type QueueBackend } from "./queue.ts";
+import { SqsQueue, postgresQueue, usesSqs, type BrokerQueue, type QueueBackend } from "./queue.ts";
 import { RegistryFile } from "./registry.ts";
 import { appendReaperLog } from "./reaper-log.ts";
 
@@ -24,12 +24,15 @@ export interface WorktreesAdapters {
   gh: GhClient;
   pg: PgAdmin;
   probe: PortProbe;
-  queue: QueueBackend;
+  /** The shared SQS broker (ElasticMQ locally), for repos whose manifest says `queue: "sqs"`. */
+  sqs: BrokerQueue;
   runCommand: CommandRunner;
   hooks: ReapHooks;
 }
 
-export interface Ctx extends WorktreesAdapters {
+export interface Ctx extends Omit<WorktreesAdapters, "sqs"> {
+  /** The SQS broker, created on first use so a station with no SQS repo never contacts one. */
+  broker(): BrokerQueue;
   deps: ModuleDeps;
   registry: RegistryFile;
   /** Repos whose template build is running in this process. */
@@ -58,17 +61,23 @@ export const shellRunner: CommandRunner = (command, cwd, env) =>
   });
 
 export function makeCtx(deps: ModuleDeps, adapters: Partial<WorktreesAdapters> = {}): Ctx {
+  let sqs = adapters.sqs;
   return {
+    broker: () => (sqs ??= new SqsQueue(deps.config.queue)),
     deps,
     registry: new RegistryFile(path.join(deps.stateDir, STATE_FILES.registry)),
     building: new Set(),
     gh: adapters.gh ?? new GhCli({ now: () => deps.clock.now() }),
     pg: adapters.pg ?? new PgClientAdmin(pgConnection(deps.config)),
     probe: adapters.probe ?? netProbe,
-    queue: adapters.queue ?? postgresQueue,
     runCommand: adapters.runCommand ?? shellRunner,
     hooks: adapters.hooks ?? {},
   };
+}
+
+/** The queue backend for a repo, from its manifest. */
+export function queueFor(ctx: Ctx, manifest: RepoEntry["manifest"]): QueueBackend {
+  return usesSqs(manifest) ? ctx.broker() : postgresQueue;
 }
 
 export function nowIso(ctx: Ctx): string {
