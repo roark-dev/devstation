@@ -12,6 +12,18 @@ the M7 checks, the eval station.
 | 2. Integration, `devstation e2e`, database isolation and failure tests | **Done; merged to `main` (fast-forward to `ba8270f`) after lead review.** Replay e2e, all six isolation tests and all three failure tests pass as automated daemon-level tests. **Live `devstation e2e` passed all 7 steps** on 2026-12-18 (lead run, see "Live e2e") |
 | Electron shell | **Merged** (`track/electron` into `integration` at `57fdacb`); M6 desktop checks automated against real Electron 45.8.1 |
 
+## Public repo (2026-12-18)
+
+- Published at https://github.com/roark-dev/devstation (public, MIT; owner request). Only `main` is pushed.
+- Before publishing, `main`'s history was rewritten (`git filter-branch`, one file): the fixture scrub script
+  `packages/contracts/scripts/build-fixtures.ts` had held the personal values it replaces. It now takes the hostname
+  and home from the OS, replaces any email, and reads private names from the gitignored
+  `.capture/scrub-names.json`. Regenerating the fixtures with it gives byte-identical output. All 40 commits were
+  scanned afterwards: no personal email, hostname, home path, private server names or secrets; commit identities are
+  the GitHub noreply address.
+- The old history is kept locally only, as `backup/main-before-public`. **The `integration` and `track/*` branches
+  still carry it: never merge or push them.** Bring later work onto `main` by cherry-pick or rebase.
+
 ## Live on this Mac (2026-12-18)
 
 - Owner chose "stop it and go live": `docker stop preview-photo-queue-1 skill-connector-postgres-1` (undo:
