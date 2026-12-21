@@ -55,7 +55,7 @@ export const HealthResponseSchema = z.object({
 });
 
 export const ServiceCheckSchema = z.object({
-  name: z.enum(["collector", "store", "postgres", "daemon"]),
+  name: z.enum(["collector", "store", "postgres", "queue", "daemon"]),
   ok: z.boolean(),
   checked_at: isoTime,
   detail: z.string().nullable(),

@@ -5,10 +5,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import {
   SIGNALS,
   collectorS3Prefix,
+  endpointPort,
   hourPartition,
   parseRawKey,
   type IngestModule,
@@ -220,4 +222,43 @@ describe("M1. Store and collector", () => {
     const st = await ingest.down();
     expect(st.running).toBe(false);
   }, 120_000);
+});
+
+describe("port ownership against a real stack", () => {
+  it("fails doctor's queue check when the stack's ElasticMQ is stopped and a dummy listener answers on its port", async () => {
+    await ingest.up();
+    const port = endpointPort(s.config.queue.endpoint);
+    // Only this test's own throwaway project is touched.
+    expect((await execFileRunner("docker", ["compose", "-p", s.project, "stop", "elasticmq"])).code).toBe(0);
+    // Anything answering ListQueues would have passed the old check.
+    const dummy = http.createServer((_req, res) => {
+      res.end("<ListQueuesResponse/>");
+    });
+    await waitFor(
+      "the queue port to be released",
+      () =>
+        new Promise<true | null>((resolve) => {
+          dummy.once("error", () => {
+            resolve(null);
+          });
+          dummy.listen(port, "127.0.0.1", () => {
+            resolve(true);
+          });
+        }),
+      30_000,
+    );
+    try {
+      const queue = (await ingest.doctor()).checks.find((c) => c.name === "queue");
+      expect(queue?.ok, JSON.stringify(queue)).toBe(false);
+      expect(queue?.detail).toBe(`port ${port} (queue.endpoint) is held by a process outside Docker, not ${s.project}'s elasticmq`);
+      expect(queue?.fix).toMatch(/lsof -nP -iTCP:\d+ -sTCP:LISTEN.*queue\.endpoint/);
+      expect((await ingest.health()).find((c) => c.name === "queue")?.ok).toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => {
+        dummy.close(() => {
+          resolve();
+        });
+      });
+    }
+  }, 300_000);
 });

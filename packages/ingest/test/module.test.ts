@@ -29,6 +29,10 @@ interface Harness {
   notes: Omit<Notification, "id" | "at">[];
   running: Set<string>;
   collectorUp: { value: boolean };
+  /** Containers of other projects publishing host ports (`docker ps`). */
+  foreign: { container: string; project: string; service: string; port: number }[];
+  /** Host ports held by a process outside Docker. */
+  nonDocker: Set<number>;
   opts: IngestOptions;
 }
 
@@ -50,9 +54,25 @@ function harness(configInput: DevstationConfigInput = {}, over: Partial<IngestOp
   const notes: Omit<Notification, "id" | "at">[] = [];
   const running = new Set<string>();
   const collectorUp = { value: true };
+  const foreign: Harness["foreign"] = [];
+  const nonDocker = new Set<number>();
+  const ownPorts = (svc: string): number[] =>
+    ({
+      collector: [config.ports.otlp_http, config.ports.otlp_grpc],
+      postgres: [config.ports.postgres],
+      rustfs: [Number(new URL(config.store.endpoint ?? "http://x:1").port), config.ports.store_console],
+      elasticmq: [Number(new URL(config.queue.endpoint).port)],
+    })[svc] ?? [];
   const exec: Exec = (cmd, args) => {
     calls.push([cmd, ...args]);
     const a = args.join(" ");
+    if (cmd === "docker" && args[0] === "ps") {
+      const rows = [
+        ...[...running].map((svc) => `ds-unit-${svc}-1\tds-unit\t${svc}\t${ownPorts(svc).map((p) => `127.0.0.1:${p}->${p}/tcp`).join(", ")}`),
+        ...foreign.map((f) => `${f.container}\t${f.project}\t${f.service}\t127.0.0.1:${f.port}->${f.port}/tcp`),
+      ];
+      return Promise.resolve({ code: 0, stdout: rows.join("\n"), stderr: "" });
+    }
     if (cmd === "docker" && a.includes(" ps --all")) {
       const rows = [...running].map((s) => JSON.stringify({ Service: s, State: "running", Health: "healthy" }));
       return Promise.resolve({ code: 0, stdout: rows.join("\n"), stderr: "" });
@@ -73,7 +93,9 @@ function harness(configInput: DevstationConfigInput = {}, over: Partial<IngestOp
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
     if (url.includes("Action=ListQueues")) {
-      if (!running.has("elasticmq")) throw new TypeError("fetch failed");
+      // Anything on the port answers ListQueues, e.g. another project's ElasticMQ.
+      const port = Number(new URL(url).port);
+      if (!running.has("elasticmq") && !foreign.some((f) => f.port === port) && !nonDocker.has(port)) throw new TypeError("fetch failed");
       return new Response("<ListQueuesResponse/>", { status: 200 });
     }
     if (url.endsWith("/metrics")) {
@@ -87,7 +109,8 @@ function harness(configInput: DevstationConfigInput = {}, over: Partial<IngestOp
         ].join("\n"),
       );
     }
-    if (!collectorUp.value || !running.has("collector")) throw new TypeError("fetch failed");
+    const foreignCollector = foreign.some((f) => f.port === config.ports.otlp_http);
+    if (!foreignCollector && (!collectorUp.value || !running.has("collector"))) throw new TypeError("fetch failed");
     // The fake collector writes what it receives, as the awss3 exporter would.
     const body = typeof init?.body === "string" ? init.body : "";
     const doc = JSON.parse(body) as { resourceLogs: { resource: { attributes: { key: string; value: { stringValue: string } }[] } }[] };
@@ -112,13 +135,13 @@ function harness(configInput: DevstationConfigInput = {}, over: Partial<IngestOp
     home,
     exec,
     fetch: fakeFetch,
-    isPortFree: () => Promise.resolve(true),
+    isPortFree: (port) => Promise.resolve(!nonDocker.has(port) && !foreign.some((f) => f.port === port) && ![...running].some((svc) => ownPorts(svc).includes(port))),
     pollMs: 1,
     upTimeoutMs: 2_000,
     probeTimeoutMs: 500,
     ...over,
   };
-  return { deps, store, calls, notes, running, collectorUp, opts };
+  return { deps, store, calls, notes, running, collectorUp, foreign, nonDocker, opts };
 }
 
 const composeCalls = (h: Harness): string[] => h.calls.filter((c) => c[1] === "compose").map((c) => c.slice(2).join(" "));
@@ -148,6 +171,7 @@ describe("up", () => {
       ["collector", true],
       ["store", true],
       ["postgres", true],
+      ["queue", true],
     ]);
   });
 
@@ -210,6 +234,85 @@ describe("health", () => {
     await m.health();
     expect(h.notes.filter((n) => n.title.includes("ollector"))).toHaveLength(1);
     expect(h.notes[0]).toMatchObject({ level: "error", link: "/system" });
+  });
+});
+
+describe("port ownership (doctor and health)", () => {
+  const PREVIEW = { container: "preview-photo-queue-1", project: "preview", service: "photo-queue", port: 9324 };
+
+  it("fails the queue check, naming the holder, when another project's ElasticMQ answers on the queue port", async () => {
+    const h = harness();
+    const m = createIngestModule(h.deps, h.opts);
+    await m.up();
+    // The live state: devstation's elasticmq exited, another project's container took 9324 and answers ListQueues.
+    h.running.delete("elasticmq");
+    h.foreign.push(PREVIEW);
+    const r = await m.doctor();
+    const queue = r.checks.filter((c) => c.name === "queue");
+    expect(queue).toHaveLength(1);
+    expect(queue[0]).toMatchObject({ ok: false, skipped: false });
+    expect(queue[0]?.detail).toMatch(/port 9324 \(queue\.endpoint\) is held by container preview-photo-queue-1 \(Compose project preview, service photo-queue\), not ds-unit's elasticmq/);
+    expect(queue[0]?.fix).toBe("stop it (docker stop preview-photo-queue-1), then devstation up; or set queue.endpoint in config.json to another port");
+    expect(r.ok).toBe(false);
+    // The pipeline panel reads the same health checks.
+    const checks = await m.health();
+    expect(checks.find((c) => c.name === "queue")).toMatchObject({ ok: false, detail: expect.stringContaining("preview-photo-queue-1") as unknown });
+  });
+
+  it("passes the queue check only when the stack's own elasticmq publishes the port", async () => {
+    const h = harness();
+    const m = createIngestModule(h.deps, h.opts);
+    await m.up();
+    const r = await m.doctor();
+    expect(r.checks.find((c) => c.name === "queue")).toMatchObject({ ok: true, detail: "ds-unit's elasticmq publishes 9324 and answers at http://localhost:9324" });
+  });
+
+  it("names a process outside Docker holding a port, with an lsof hint", async () => {
+    const h = harness();
+    const m = createIngestModule(h.deps, h.opts);
+    await m.up();
+    h.running.delete("elasticmq");
+    h.nonDocker.add(9324);
+    const queue = (await m.doctor()).checks.find((c) => c.name === "queue");
+    expect(queue).toMatchObject({ ok: false });
+    expect(queue?.detail).toMatch(/port 9324 \(queue\.endpoint\) is held by a process outside Docker, not ds-unit's elasticmq/);
+    expect(queue?.fix).toMatch(/lsof -nP -iTCP:9324 -sTCP:LISTEN.*queue\.endpoint/);
+  });
+
+  it("applies to the collector, store and Postgres ports too", async () => {
+    const h = harness();
+    const m = createIngestModule(h.deps, h.opts);
+    await m.up();
+    h.running.delete("collector");
+    h.foreign.push({ container: "agent-tracing-jaeger-1", project: "agent-tracing", service: "jaeger", port: 4318 });
+    h.running.delete("postgres");
+    h.nonDocker.add(5432);
+    const checks = await m.health();
+    expect(checks.find((c) => c.name === "collector")?.detail).toMatch(/port 4318 \(ports\.otlp_http\) is held by container agent-tracing-jaeger-1/);
+    expect(checks.find((c) => c.name === "collector")?.ok).toBe(false);
+    expect(checks.find((c) => c.name === "postgres")?.detail).toMatch(/port 5432 \(ports\.postgres\) is held by a process outside Docker/);
+    expect(checks.find((c) => c.name === "store")?.ok).toBe(true);
+    const doctor = await m.doctor();
+    expect(doctor.checks.find((c) => c.name === "collector")?.fix).toMatch(/docker stop agent-tracing-jaeger-1.*ports\.otlp_http/);
+  });
+
+  it("does not judge ownership when Docker cannot be asked", async () => {
+    const h = harness();
+    const exec = h.opts.exec;
+    const m = createIngestModule(h.deps, {
+      ...h.opts,
+      exec: (cmd, args, o) => (cmd === "docker" && args[0] === "ps" ? Promise.resolve({ code: 1, stdout: "", stderr: "Cannot connect" }) : (exec ?? (() => Promise.reject(new Error("no exec"))))(cmd, args, o)),
+    });
+    await m.up();
+    expect((await m.health()).every((c) => c.ok)).toBe(true);
+  });
+
+  it("refuses to start naming the container that holds a port", async () => {
+    const h = harness();
+    h.foreign.push(PREVIEW);
+    const err = await createIngestModule(h.deps, h.opts).up().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(String(err)).toMatch(/port 9324 \(queue\.endpoint\) is held by container preview-photo-queue-1 \(Compose project preview, service photo-queue\)/);
   });
 });
 

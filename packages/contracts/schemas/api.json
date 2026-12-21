@@ -551,6 +551,7 @@
                       "collector",
                       "store",
                       "postgres",
+                      "queue",
                       "daemon"
                     ]
                   },
@@ -984,6 +985,7 @@
                   "collector",
                   "store",
                   "postgres",
+                  "queue",
                   "daemon"
                 ]
               },
@@ -1050,6 +1052,7 @@
                   "collector",
                   "store",
                   "postgres",
+                  "queue",
                   "daemon"
                 ]
               },
@@ -1116,6 +1119,7 @@
                   "collector",
                   "store",
                   "postgres",
+                  "queue",
                   "daemon"
                 ]
               },

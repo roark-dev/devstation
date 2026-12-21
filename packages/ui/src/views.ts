@@ -46,7 +46,7 @@ export function renderToasts(items: readonly Notification[]): Html {
 }
 
 function checkLabel(name: ServiceCheck["name"]): string {
-  return { collector: "Collector", store: "Store", postgres: "Postgres", daemon: "Daemon" }[name];
+  return { collector: "Collector", store: "Store", postgres: "Postgres", queue: "Queue (ElasticMQ)", daemon: "Daemon" }[name];
 }
 
 function warnings(ws: readonly Warning[]): Html {

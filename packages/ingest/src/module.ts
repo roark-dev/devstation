@@ -26,7 +26,7 @@ import {
 } from "@devstation/contracts";
 import { checkClaude, checkCodex } from "./agents.ts";
 import { CONTAINER, renderCollectorConfig, usesLocalStore } from "./collector.ts";
-import { Compose, DEFAULT_COMPOSE_PROJECT_ENV, execFileRunner, isPortFree, type Exec } from "./docker.ts";
+import { Compose, DEFAULT_COMPOSE_PROJECT_ENV, execFileRunner, isPortFree, publishedPorts, type Exec, type PortPublisher } from "./docker.ts";
 import { DEFAULT_PROJECT, SERVICES, VOLUMES, renderCompose, usesLocalQueue } from "./compose.ts";
 import { otlpLogs, postOtlp, readObjectText } from "./otlp-client.ts";
 import { lifecycleMatches, lifecycleRules, sweep } from "./retention.ts";
@@ -49,6 +49,17 @@ export interface IngestOptions {
 
 type CheckName = ServiceCheck["name"];
 type DoctorCheck = DoctorReport["checks"][number];
+
+/** A stack port served by something other than the stack's own service, and how to fix it. */
+interface PortProblem {
+  detail: string;
+  fix: string;
+}
+
+function holderText(w: PortPublisher): string {
+  if (w.project === null) return w.container;
+  return `${w.container} (Compose project ${w.project}${w.service === null ? "" : `, service ${w.service}`})`;
+}
 
 /** Where `doctor`'s probe record lands; deleted after the check. */
 export const PROBE = { service: "devstation-doctor", worktree: "_doctor" } as const;
@@ -133,6 +144,41 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     ...(localQueue ? [{ port: endpointPort(config.queue.endpoint), key: "queue.endpoint", service: SERVICES.queue }] : []),
   ];
 
+  /**
+   * Whether a published stack port is held by something other than this project's own service:
+   * another container (named, from `docker ps`) or a process outside Docker. Null when it is ours
+   * or free (then the service's own probe decides).
+   */
+  async function portProblem(p: { port: number; key: string; service: string }, publishers: Map<number, PortPublisher[]>): Promise<PortProblem | null> {
+    const who = publishers.get(p.port) ?? [];
+    const mine = `${project}'s ${p.service}`;
+    const elsewhere = `or set ${p.key} in config.json to another port`;
+    const other = who.find((w) => w.project !== project || w.service !== p.service);
+    if (other !== undefined) {
+      return { detail: `port ${p.port} (${p.key}) is held by container ${holderText(other)}, not ${mine}`, fix: `stop it (docker stop ${other.container}), then devstation up; ${elsewhere}` };
+    }
+    if (who.length === 0 && !(await portFree(p.port))) {
+      return {
+        detail: `port ${p.port} (${p.key}) is held by a process outside Docker, not ${mine}`,
+        fix: `stop the process listening on ${p.port} (lsof -nP -iTCP:${p.port} -sTCP:LISTEN), then devstation up; ${elsewhere}`,
+      };
+    }
+    return null;
+  }
+
+  /** Port problems by service; `verified` is false when Docker could not be asked (nothing judged). */
+  async function portProblems(): Promise<{ verified: boolean; byService: Map<string, PortProblem> }> {
+    const byService = new Map<string, PortProblem>();
+    const publishers = await publishedPorts(exec);
+    if (publishers === null) return { verified: false, byService };
+    for (const p of published()) {
+      if (byService.has(p.service)) continue;
+      const problem = await portProblem(p, publishers);
+      if (problem !== null) byService.set(p.service, problem);
+    }
+    return { verified: true, byService };
+  }
+
   async function runningServices(): Promise<Set<string>> {
     try {
       return new Set((await compose.ps()).filter((s) => s.state === "running").map((s) => s.service));
@@ -201,14 +247,35 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     return r.code === 0 ? null : `pg_isready failed (${r.code}): ${(r.stderr || r.stdout).trim()}`;
   }
 
-  async function health(): Promise<ServiceCheck[]> {
+  /**
+   * The service checks: each service answers its probe and, when Docker can tell, its published
+   * ports belong to this project's own container (another project's ElasticMQ or Jaeger answers
+   * the same protocol). `fixes` holds a specific fix for a port held by something else.
+   */
+  async function runChecks(): Promise<{ checks: ServiceCheck[]; fixes: Map<CheckName, string>; portsVerified: boolean }> {
     const at = deps.clock.now().toISOString();
-    const results = await Promise.all([checkCollector(), checkStore(), checkPostgres()]);
-    const names: CheckName[] = ["collector", "store", "postgres"];
-    const checks = names.map((name, i): ServiceCheck => ({ name, ok: results[i] === null, checked_at: at, detail: results[i] ?? null }));
+    const probes: [CheckName, string, Promise<string | null>][] = [
+      ["collector", SERVICES.collector, checkCollector()],
+      ["store", SERVICES.store, checkStore()],
+      ["postgres", SERVICES.postgres, checkPostgres()],
+      ...(localQueue ? [["queue", SERVICES.queue, checkQueue()] as [CheckName, string, Promise<string | null>]] : []),
+    ];
+    const [results, ports] = await Promise.all([Promise.all(probes.map(([, , p]) => p)), portProblems()]);
+    const fixes = new Map<CheckName, string>();
+    const checks = probes.map(([name, service], i): ServiceCheck => {
+      const problem = ports.byService.get(service);
+      if (problem !== undefined) fixes.set(name, problem.fix);
+      const detail = problem?.detail ?? results[i] ?? null;
+      return { name, ok: detail === null, checked_at: at, detail };
+    });
+    return { checks, fixes, portsVerified: ports.verified };
+  }
+
+  async function health(): Promise<ServiceCheck[]> {
+    const { checks } = await runChecks();
     for (const c of checks) {
       const before = lastOk.get(c.name) ?? true;
-      if (before && !c.ok && !stopped && c.name !== "postgres") {
+      if (before && !c.ok && !stopped && (c.name === "collector" || c.name === "store")) {
         deps.notify({
           level: "error",
           title: c.name === "collector" ? "Collector is down" : "Telemetry store is down",
@@ -253,10 +320,15 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     stopped = false;
     const waitSecs = String(Math.ceil(upTimeoutMs / 1000));
     const running = await runningServices();
+    let publishers: Map<number, PortPublisher[]> | null | undefined;
     for (const p of published()) {
       if (running.has(p.service)) continue;
       if (!(await portFree(p.port))) {
-        throw new ConflictError(`port ${p.port} (${p.key}) is in use by another process; free it or set ${p.key} in config.json`);
+        publishers ??= await publishedPorts(exec);
+        const problem = publishers === null ? null : await portProblem(p, publishers);
+        throw new ConflictError(
+          problem === null ? `port ${p.port} (${p.key}) is in use by another process; free it or set ${p.key} in config.json` : `${problem.detail}; ${problem.fix}`,
+        );
       }
     }
     const collectorYaml = renderCollectorConfig(config);
@@ -324,13 +396,17 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     const docker = await exec("docker", ["info", "--format", "{{.ServerVersion}}"], { timeoutMs: 15_000 });
     add("docker", docker.code === 0, docker.code === 0 ? `Docker ${docker.stdout.trim()}` : `Docker not reachable: ${docker.stderr.trim()}`, "start Docker (colima start)");
 
-    for (const c of await health()) add(c.name, c.ok, c.detail ?? "healthy", "devstation up");
-    if (localQueue) {
-      const q = await checkQueue();
-      add("queue", q === null, q ?? `shared ElasticMQ answers at ${config.queue.endpoint}`, "devstation up");
-    } else {
-      add("queue", false, `queue endpoint ${config.queue.endpoint} is not local; not checked`, null, true);
+    const run = await runChecks();
+    for (const c of run.checks) {
+      const okDetail =
+        c.name === "queue"
+          ? run.portsVerified
+            ? `${project}'s ${SERVICES.queue} publishes ${endpointPort(config.queue.endpoint)} and answers at ${config.queue.endpoint}`
+            : `ElasticMQ answers at ${config.queue.endpoint} (Docker could not say which container serves it)`
+          : "healthy";
+      add(c.name, c.ok, c.detail ?? okDetail, run.fixes.get(c.name) ?? "devstation up");
     }
+    if (!localQueue) add("queue", false, `queue endpoint ${config.queue.endpoint} is not local; not checked`, null, true);
 
     const lc = await lifecycleState();
     add(

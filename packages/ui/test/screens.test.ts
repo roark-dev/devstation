@@ -110,6 +110,13 @@ describe("layout", () => {
     expect(renderBanner([], "open").value.trim()).toBe("");
   });
 
+  it("a queue port held by another project's container shows as a queue banner naming the holder", () => {
+    const detail = "port 9324 (queue.endpoint) is held by container preview-photo-queue-1 (Compose project preview, service photo-queue), not devstation's elasticmq";
+    const out = renderBanner([{ name: "queue", ok: false, checked_at: EXAMPLE_NOW, detail }], "open").value;
+    expect(attr(out, "data-check")).toEqual(["queue"]);
+    expect(out).toContain(`Queue (ElasticMQ) is down: ${detail.replace("'", "&#39;")}`);
+  });
+
   it("toasts link to the notification's UI path", () => {
     const out = renderToasts([{ id: "n1", at: EXAMPLE_NOW, level: "warning", title: "t", body: "b", link: "/worktrees/x" }]).value;
     expect(out).toContain('href="/worktrees/x"');

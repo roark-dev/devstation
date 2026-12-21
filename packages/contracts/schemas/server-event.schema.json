@@ -146,6 +146,7 @@
                   "collector",
                   "store",
                   "postgres",
+                  "queue",
                   "daemon"
                 ]
               },

@@ -88,6 +88,45 @@ export function parseComposePs(stdout: string): ComposeService[] {
   });
 }
 
+/** A running container that publishes a host port. Project and service are its Compose labels. */
+export interface PortPublisher {
+  container: string;
+  project: string | null;
+  service: string | null;
+}
+
+const PS_PORTS_FORMAT = '{{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}\t{{.Ports}}';
+/** One `Ports` entry: `127.0.0.1:4317-4318->4317-4318/tcp`, `[::]:5442->5432/tcp`, `:::7000->7000/tcp`. */
+const PUBLISHED = /^.*:(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/tcp$/;
+
+/** Host TCP ports published by running containers, from `docker ps --format PS_PORTS_FORMAT`. */
+export function parsePublishedPorts(stdout: string): Map<number, PortPublisher[]> {
+  const out = new Map<number, PortPublisher[]>();
+  for (const line of stdout.split("\n")) {
+    const [container = "", project = "", service = "", ports = ""] = line.split("\t");
+    if (container === "") continue;
+    const who: PortPublisher = { container, project: project === "" ? null : project, service: service === "" ? null : service };
+    for (const entry of ports.split(",")) {
+      const m = PUBLISHED.exec(entry.trim());
+      if (!m) continue;
+      const lo = Number(m[1]);
+      const hi = m[2] === undefined ? lo : Number(m[2]);
+      for (let p = lo; p <= hi; p++) {
+        const list = out.get(p) ?? [];
+        if (!list.some((w) => w.container === container)) list.push(who);
+        out.set(p, list);
+      }
+    }
+  }
+  return out;
+}
+
+/** Host ports published by running containers, or null when Docker cannot be asked. */
+export async function publishedPorts(exec: Exec): Promise<Map<number, PortPublisher[]> | null> {
+  const r = await exec("docker", ["ps", "--format", PS_PORTS_FORMAT], { timeoutMs: 15_000 });
+  return r.code === 0 ? parsePublishedPorts(r.stdout) : null;
+}
+
 /**
  * True when the port can be bound on both 127.0.0.1 and 0.0.0.0. Checking loopback alone is not
  * enough on macOS: a listener on 0.0.0.0 (e.g. another project's Postgres) leaves 127.0.0.1 bindable.

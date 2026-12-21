@@ -254,6 +254,15 @@ describe("notifiableWarnings", () => {
     expect(notifiableWarnings(flagged, seen).map((w) => w.code)).toContain("check_failed:postgres");
   });
 
+  it("shows a queue port held by another project's ElasticMQ as a failed queue check, and notifies it", () => {
+    const detail = "port 9324 (queue.endpoint) is held by container preview-photo-queue-1 (Compose project preview, service photo-queue), not devstation's elasticmq";
+    const queue: ServiceCheck = { name: "queue", ok: false, checked_at: NOW.toISOString(), detail };
+    const o = OverviewSchema.parse(composeOverview(inputs({ checks: [...okChecks, queue] })));
+    expect(o.pipeline.checks.find((c) => c.name === "queue")).toMatchObject({ ok: false, detail });
+    expect(o.pipeline.warnings).toContainEqual({ code: "check_failed:queue", level: "error", message: `queue is down: ${detail}`, link: "/system" });
+    expect(notifiableWarnings(o, new Set()).map((w) => w.code)).toEqual(["check_failed:queue"]);
+  });
+
   it("notifies a failed Postgres check (ingest only notifies collector and store)", () => {
     const o = composeOverview(inputs({ checks: okChecks.map((c) => (c.name === "postgres" ? { ...c, ok: false } : c)) }));
     expect(notifiableWarnings(o, new Set()).map((w) => w.code)).toEqual(["check_failed:postgres"]);
