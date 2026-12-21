@@ -21,6 +21,7 @@ import {
   type RouteName,
 } from "@devstation/contracts";
 import { execFileRunner } from "@devstation/ingest";
+import { homeLocator } from "@devstation/read-path";
 import { S3Store } from "@devstation/store";
 import type { z } from "zod";
 import { runCli, type CliIo } from "./cli.ts";
@@ -188,7 +189,7 @@ export async function startStation(opts: StationOptions = {}): Promise<Station> 
         log,
         uiDir: opts.uiDir ?? null,
         upOnStart: opts.upOnStart ?? true,
-        moduleOptions: { ingest: { project, home }, readPath: { indexer: { settleMs: opts.settleMs ?? 5_000 } } },
+        moduleOptions: { ingest: { project, home }, readPath: { indexer: { settleMs: opts.settleMs ?? 5_000 }, locator: homeLocator(home, stateDir) } },
       });
       return;
     }

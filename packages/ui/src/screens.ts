@@ -4,6 +4,7 @@
  */
 import { FieldErrorsSchema, SETTING_FIELDS, SETTING_PATHS, getPath } from "@devstation/contracts";
 import type {
+  AgentInsightsOutput,
   ConfigPreview,
   ConfigView,
   Overview,
@@ -27,8 +28,11 @@ export type SpanSummary = Extract<z.output<(typeof ROUTES)["telemetryGet"]["resp
 export type ScreenData =
   | { screen: "overview"; overview: Overview }
   | { screen: "worktree"; detail: WorktreeDetail; sessions: SessionListItem[]; requests: RequestListItem[] }
-  /** `repo`: the filter in effect; `repos`: every repo seen in the window (null for sessions without one). */
-  | { screen: "sessions"; items: SessionListItem[]; repo: string | null; repos: string[] }
+  /**
+   * `repo`: the filter in effect; `repos`: every repo seen in the window. `insights`: agent_insights
+   * grouped by tool with row insights, for the dashboard (same window and filter).
+   */
+  | { screen: "sessions"; items: SessionListItem[]; repo: string | null; repos: string[]; insights: AgentInsightsOutput }
   | { screen: "session"; id: string; summary: SessionView | null; timeline: TimelineEntry[] }
   | { screen: "appLogs"; items: RequestListItem[] }
   | { screen: "trace"; id: string; canonical: RequestListItem[]; spans: SpanSummary[]; timeline: TimelineEntry[] }
@@ -71,12 +75,17 @@ export async function loadScreen(api: ApiClient, route: UiRoute, now: Date): Pro
     }
     case "sessions": {
       const from = daysBefore(now, WINDOWS.sessionsDays);
-      const all = await api.call("telemetryList", { body: { kind: "agent", from, limit: 200 } });
+      const to = now.toISOString();
+      const repo = route.repo === undefined ? {} : { repo: route.repo };
+      const [all, insights] = await Promise.all([
+        api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200 } }),
+        api.call("agentInsights", { body: { group_by: "tool", from, to, row_insights: true, limit: 10, ...repo } }),
+      ]);
       const allItems = all.kind === "agent" ? all.items : [];
       const repos = [...new Set(allItems.flatMap((i) => (i.repo === null ? [] : [i.repo])))].toSorted();
-      if (route.repo === undefined) return { screen: "sessions", items: allItems, repo: null, repos };
-      const out = await api.call("telemetryList", { body: { kind: "agent", from, repo: route.repo, limit: 200 } });
-      return { screen: "sessions", items: out.kind === "agent" ? out.items : [], repo: route.repo, repos };
+      if (route.repo === undefined) return { screen: "sessions", items: allItems, repo: null, repos, insights };
+      const out = await api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200, ...repo } });
+      return { screen: "sessions", items: out.kind === "agent" ? out.items : [], repo: route.repo, repos, insights };
     }
     case "session": {
       const [summary, timeline] = await Promise.all([

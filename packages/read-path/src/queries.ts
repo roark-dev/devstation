@@ -170,10 +170,12 @@ function leanInsights(i: Insights): Insights {
   return {
     ...i,
     top_sources: [],
-    subagents: { ...i.subagents, by_type: [] },
+    subagents: { ...i.subagents, by_type: [], tokens_by_type: [] },
     cache: { ...i.cache, miss_causes: {} },
     latency: { ...i.latency, slowest_tools: [] },
     quality: { ...i.quality, tools: [] },
+    tools: [],
+    skills: [],
   };
 }
 
@@ -806,6 +808,7 @@ export class Queries {
           tool_failure_rate: toolFailureRate(g.agg),
           tool_rejections: g.agg.errors.tool_rejected,
           compactions: g.agg.compactions.count,
+          ...(input.row_insights ? { insights: toInsights(g.agg) } : {}),
         };
       })
       .toSorted((a, b) => b.totals.cost_usd - a.totals.cost_usd || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -825,16 +828,19 @@ export class Queries {
     };
     const start = Math.min(offset, rows.length);
     const slice = rows.slice(start, start + input.limit);
-    const page = (b: typeof base) =>
-      fitHead(slice, capBytes, (p, consumed) => ({
+    const page = (b: typeof base, items: InsightsRow[] = slice) =>
+      fitHead(items, capBytes, (p, consumed) => ({
         ...b,
         rows: p,
         next_cursor: start + consumed < rows.length ? encodeCursor(start + Math.max(consumed, 1)) : null,
       }));
-    // The overall lists give way when they would crowd out the rows.
+    // The overall lists give way when they would crowd out the rows; then the rows' own lists.
     const full = page(base);
     if (full.rows.length === slice.length && jsonBytes(full) <= capBytes) return full;
-    const lean = page({ ...base, overall: { ...base.overall, insights: leanInsights(base.overall.insights) } });
-    return jsonBytes(full) <= capBytes && full.rows.length >= lean.rows.length ? full : lean;
+    const leanBase = { ...base, overall: { ...base.overall, insights: leanInsights(base.overall.insights) } };
+    const lean = page(leanBase);
+    const best = jsonBytes(full) <= capBytes && full.rows.length >= lean.rows.length ? full : lean;
+    if (!input.row_insights || (best.rows.length > 0 && jsonBytes(best) <= capBytes)) return best;
+    return page(leanBase, slice.map((r) => (r.insights === undefined ? r : { ...r, insights: leanInsights(r.insights) })));
   }
 }

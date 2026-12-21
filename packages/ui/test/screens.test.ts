@@ -4,6 +4,7 @@ import { createApiClient, type ApiClient } from "../src/api.ts";
 import { createMock, EXAMPLE_NOW, type Mock } from "../src/mock/data.ts";
 import { parseUiPath } from "../src/routes.ts";
 import { EMPTY_DRAFT, draftSet, loadScreen, POLL_MS, runWorktreeAction, saveSettings, type ScreenData } from "../src/screens.ts";
+import { renderDashboard } from "../src/dashboard.ts";
 import { renderBanner, renderScreen, renderToasts } from "../src/views.ts";
 
 const NOW = new Date(EXAMPLE_NOW);
@@ -149,6 +150,48 @@ describe("screens on mock data (logic level)", () => {
     const page = renderScreen(await loadScreen(api, parseUiPath(UI_PATHS.session("e6a551c0-feac-4778-9ffa-e98f64eec6c2")), NOW), NOW).value;
     expect(page).toContain("<dt>Branch</dt><dd>main</dd>");
     expect(page).toContain("OTel tags (Devstation shell hook)");
+  });
+
+  it("Coding Sessions is a dashboard: cache hit rate overall and per tool, tokens by category, tools, skills; sessions collapsed at the bottom", async () => {
+    const mock = await createMock({ now: NOW });
+    const api = inProcess(mock);
+    const d = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
+    if (d.screen !== "sessions") throw new Error("expected sessions");
+    const out = renderScreen(d, NOW).value;
+    // The same numbers agent_insights serves for the window.
+    const ins = await api.call("agentInsights", { body: { group_by: "tool", from: new Date(NOW.getTime() - 7 * 86_400_000).toISOString(), to: NOW.toISOString(), row_insights: true } });
+    expect(attr(out, "data-cache")).toEqual(["overall", ...ins.rows.map((r) => r.key).toSorted()]);
+    expect(attr(out, "data-hit-rate")[0]).toBe(String(ins.overall.insights.cache.hit_rate ?? ""));
+    for (const r of ins.rows) expect(out).toContain(`data-cache="${r.key}"`);
+    expect(out).toContain('data-split="claude-code:main"');
+    expect(out).toContain('data-tool="claude-code:Bash"');
+    expect(out).toContain("No skill use recorded yet.");
+    // Panels first, the sessions table last and collapsed.
+    const order = ['data-panel="cache"', 'data-panel="tokens"', 'data-panel="tools"', 'data-panel="skills"', "data-sessions-list"].map((m) => out.indexOf(m));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect(order).toEqual(order.toSorted((x, y) => x - y));
+    expect(out).toMatch(/<details class="panel sessions-list" data-sessions-list data-keep-open="sessions"><summary>Show sessions \(2\)<\/summary>/);
+    expect(out).toContain(`href="${UI_PATHS.session("e6a551c0-feac-4778-9ffa-e98f64eec6c2")}"`);
+  });
+
+  it("the dashboard shows subagent types, skills and hit rates as agent_insights gives them", async () => {
+    const mock = await createMock({ now: NOW });
+    const ins = await inProcess(mock).call("agentInsights", { body: { group_by: "tool", row_insights: true } });
+    const claudeRow = ins.rows.find((r) => r.key === "claude-code");
+    if (claudeRow?.insights === undefined) throw new Error("expected claude-code row insights");
+    const skill = { name: "pdf", calls: 4, failures: 1, rejections: 0, failure_rate: 0.25, total_ms: 9000, p50_ms: 2000, p90_ms: 3000, mean_input_bytes: 120, mean_result_bytes: 4000 };
+    const ci = {
+      ...claudeRow.insights,
+      cache: { ...claudeRow.insights.cache, hit_rate: 0.8123, read_tokens: 8123, write_tokens: 77 },
+      subagents: { ...claudeRow.insights.subagents, tokens_by_type: [{ type: "Explore", requests: 2, input_tokens: 11, output_tokens: 22, cache_read_tokens: 33, cache_write_tokens: 44, cost_usd: 0.5 }] },
+      skills: [skill],
+    };
+    const out = renderDashboard({ ...ins, rows: [{ ...claudeRow, insights: ci }] }).value;
+    expect(out).toContain('data-hit-rate="0.8123">81.2%</div><div class="muted">read 8,123 · write 77</div>');
+    expect(out).toContain('<tr class="sub" data-split="claude-code:subagent:Explore"><td>Explore</td><td class="num">11</td><td class="num">22</td><td class="num">33</td><td class="num">44</td><td class="num">$0.50</td></tr>');
+    expect(out).toContain('data-skill="claude-code:pdf"><td>pdf</td><td class="num">4</td><td class="num">75.0%</td><td class="num">25.0%</td>');
+    expect(out).not.toContain("No skill use recorded yet.");
+    expect(out).not.toContain('data-cache="codex"');
   });
 
   it("an unknown worktree is a not_found API error, surfaced to the page", async () => {

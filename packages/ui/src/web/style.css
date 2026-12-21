@@ -100,3 +100,8 @@ button.small { padding: 1px 8px; font-size: 12px; }
 .filters { margin: 0 0 12px; color: var(--muted); }
 .chip { display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
 .chip.on { border-color: var(--accent); font-weight: 600; }
+.dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; align-items: start; }
+.stats { display: flex; gap: 24px; flex-wrap: wrap; }
+.stat-label { color: var(--muted); font-size: 12px; }
+.stat-value { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+details.sessions-list > summary { cursor: pointer; font-weight: 600; }

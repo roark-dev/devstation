@@ -57,7 +57,7 @@ async function checkUi(s: Station, st: E2eState): Promise<void> {
   const screens: [string, string][] = [
     [UI_PATHS.overview, `[data-worktree="${st.a.id}"]`],
     [UI_PATHS.worktree(st.a.id), '[data-service="api"] [data-port]'],
-    [UI_PATHS.sessions, `[data-session="${SESSION}"]`],
+    [UI_PATHS.sessions, '[data-panel="cache"] [data-cache="overall"]'],
     [UI_PATHS.session(SESSION), '[data-entry="api_request"]'],
     [UI_PATHS.appLogs, `[data-trace="${trace}"]`],
     [UI_PATHS.trace(trace), "[data-span]"],
@@ -68,6 +68,8 @@ async function checkUi(s: Station, st: E2eState): Promise<void> {
   for (const [p, selector] of screens) {
     const { page, errors } = await openPage(s, p);
     await page.waitForSelector(selector, { timeout: 30_000 });
+    // Coding Sessions: the session sits in the collapsed table at the bottom.
+    if (p === UI_PATHS.sessions) await page.waitForSelector(`[data-session="${SESSION}"]`, { state: "attached", timeout: 30_000 });
     expect(await page.locator("[data-error]").count(), p).toBe(0);
     expect(errors, p).toEqual([]);
     await page.close();

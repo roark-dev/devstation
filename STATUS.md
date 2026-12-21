@@ -427,6 +427,48 @@ Not done (owner's choice): no time-bucketing of other events into turns, no prom
 **2. "Sessions" → "Coding Sessions"** (nav label and screen heading; the route `/sessions` is unchanged). Tests:
 `ui/test/routes.test.ts` (nav labels), `ui/test/screens.test.ts` (heading).
 
+**3–6 and layout: Coding Sessions is a stats dashboard.** One `agent_insights` call (POST /api/telemetry/insights,
+`group_by: "tool"`, the screen's `WINDOWS.sessionsDays` window and repo filter, new opt-in `row_insights: true`
+puts each row's full `Insights` on it) feeds every panel, so the screen shows the MCP's numbers. Panels, top to
+bottom: cache hit rate; tokens by main agent / subagents / side calls; tools; skills. The sessions table moved to
+the bottom inside a `<details>` "Show sessions (N)", collapsed by default; a background refresh keeps it open
+once opened (`data-keep-open`). Session pages and links are unchanged.
+- **3. Cache hit rate**: overall and per agent (Claude Code, Codex when it has data), with read and write tokens
+  under each. Definition as insights: cache_read ÷ (input + cache_read + cache_write) tokens.
+- **4. Main / subagent / side**: input, output, cache read, cache write and cost per category from `cost_split`,
+  per agent. Subagent rows by type come from new `subagents.tokens_by_type` (the `agent:*` query sources grouped
+  by their last segment, at most 10, costliest first). Codex has no query sources, so all of its tokens are main.
+- **5. Tools**: new `Insights.tools` (at most 25, by total time): calls, failures, failure rate (the UI shows
+  success = 1 − failure rate), rejections, total/p50/p90 time, mean `tool_input_size_bytes` and
+  `tool_result_size_bytes` over the calls that carry them. Codex tools are included (Codex sends no sizes:
+  "–"). MCP tools: Claude `tool_parameters` (JSON, only with OTEL_LOG_TOOL_DETAILS=1) `mcp_server_name` +
+  `mcp_tool_name` → `mcp__<server>__<tool>`; Codex's non-empty `mcp_server` → `mcp__<server>__<tool_name>`;
+  otherwise the reported name (`mcp_tool` for older Claude records). Checked against the monitoring docs at
+  code.claude.com and the stored records read-only. **Unverified:** no stored record has an MCP tool with
+  `tool_parameters` yet (the 4 `mcp_tool` results in the scratch dump predate the flag; a live search since
+  18:23Z found none), so MCP naming is tested on synthetic records only.
+- **6. Skills**: new `SessionAgg.skills` / `Insights.skills`, same stats, keyed by the Skill tool's
+  `tool_parameters.skill_name` (`(unknown)` when the call has no details). The Skill call also counts as a
+  `Skill` tool row. Empty state "No skill use recorded yet.". **Unverified against a real Skill call**: the store
+  holds none; built and tested from synthetic records following the documented shape. Codex: its telemetry has
+  skill-loading spans (`skills.*`, `load_skill_prompts`) but no record says which skill a turn used, so Codex
+  skills are not shown.
+- Contracts: `ToolStat` gains `sized_in`, `input_bytes`, `sized_out`, `result_bytes`; `SessionAgg.skills`;
+  `ToolRow`; `Insights.tools`, `Insights.skills`, `subagents.tokens_by_type`; `AgentInsightsInput.row_insights`;
+  `InsightsRow.insights?`. Stored details change shape, still format 3 (unreleased; the same rebuild).
+- Cap: the new lists are emptied by `leanInsights` like the other lists, on the overall block first and then on
+  each row, when a page would not fit. Property test: telemetry_get and agent_insights with `row_insights` stay
+  under the smallest cap.
+- Tests: `read-path/test/tools-skills.test.ts` (tools by total time with failure rate, p50/p90 and sizes; MCP
+  naming for Claude and Codex; skills incl. `(unknown)` and a rejected skill; subagent tokens by type; fast-check:
+  tool rows count every result once, skill rows every Skill call, responses under the cap);
+  `read-path/test/insights.test.ts` (tokens_by_type); `ui/test/screens.test.ts` (dashboard: hit rates equal
+  agent_insights, panel order, collapsed sessions table, exact rendering of a given hit rate, subagent type and
+  skill row); `ui/test/ui.int.test.ts` (Chrome: dashboard first, rows hidden until the toggle is clicked);
+  `daemon/test/ui-live.int.test.ts` (dashboard selector, session row attached).
+- The in-process e2e station (`daemon/src/station.ts`) now gives the read path `homeLocator(<temp home>, <temp
+  state>)`, so `devstation e2e` and the live UI test never read the real agent logs.
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):

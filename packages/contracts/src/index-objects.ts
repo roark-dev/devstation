@@ -120,7 +120,20 @@ export const ErrorCountsSchema = z.object({
 });
 export type ErrorCounts = z.infer<typeof ErrorCountsSchema>;
 
-export const ToolStatSchema = z.object({ calls: count, failures: count, rejections: count, ms: HistSchema });
+/**
+ * Per tool (or skill). Sizes: Claude `tool_input_size_bytes` / `tool_result_size_bytes`, summed over the
+ * `sized_in` / `sized_out` results that carry them (Codex reports none).
+ */
+export const ToolStatSchema = z.object({
+  calls: count,
+  failures: count,
+  rejections: count,
+  ms: HistSchema,
+  sized_in: count,
+  input_bytes: count,
+  sized_out: count,
+  result_bytes: count,
+});
 export const SubagentStatSchema = z.object({ count, total_tokens: count, tool_uses: count, duration_ms: count });
 
 /**
@@ -157,7 +170,14 @@ export const SessionAggSchema = z.object({
   turn_ttft_ms: HistSchema,
   /** Summed durations (parallel work overlaps, so these can exceed wall time). */
   time_ms: z.object({ api: count, tool: count, blocked_on_user: count, interaction: count, receive_wait: count }),
+  /**
+   * By tool. MCP tools are `mcp__<server>__<tool>` when the record names them (Claude `tool_parameters`
+   * `mcp_server_name`/`mcp_tool_name` with OTEL_LOG_TOOL_DETAILS=1, Codex `mcp_server`), else as reported
+   * (Claude without details: `mcp_tool`).
+   */
   tools: z.record(z.string(), ToolStatSchema),
+  /** Claude Skill tool calls by `tool_parameters.skill_name` (`(unknown)` without details). */
+  skills: z.record(z.string(), ToolStatSchema),
 });
 export type SessionAgg = z.infer<typeof SessionAggSchema>;
 

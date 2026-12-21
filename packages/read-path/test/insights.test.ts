@@ -377,7 +377,9 @@ describe("session insights", () => {
     expect(v.insights.cost_split.subagent.cost_usd).toBe(0.25);
     expect(v.insights.cost_split.side.cost_usd).toBe(0.125);
     expect(v.insights.top_sources[0]).toMatchObject({ source: "repl_main_thread", category: "main", requests: 2 });
-    expect(v.insights.subagents).toEqual({ completed: 1, by_type: [{ type: "Explore", count: 1, total_tokens: 1234, tool_uses: 3, duration_ms: 4000 }] });
+    expect(v.insights.subagents.by_type).toEqual([{ type: "Explore", count: 1, total_tokens: 1234, tool_uses: 3, duration_ms: 4000 }]);
+    // Subagent tokens by type, from the `agent:*` query sources.
+    expect(v.insights.subagents.tokens_by_type).toEqual([{ type: "Explore", requests: 1, input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.25 }]);
     // C: cache.
     expect(v.insights.cache).toMatchObject({ read_tokens: 900, write_5m_tokens: 3, write_1h_tokens: 7, outcomes: { hit: 1 } });
     expect(v.insights.cache.hit_rate).toBeCloseTo(900 / (130 + 900), 4);

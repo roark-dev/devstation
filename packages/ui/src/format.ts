@@ -47,3 +47,8 @@ export function formatTime(iso: string | null): string {
   if (iso === null) return "–";
   return new Date(iso).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, "Z");
 }
+
+/** A ratio as a percentage with one decimal; "–" when unknown. */
+export function formatPct(r: number | null): string {
+  return r === null ? "–" : `${(r * 100).toFixed(1)}%`;
+}

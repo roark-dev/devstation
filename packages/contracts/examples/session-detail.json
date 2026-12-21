@@ -156,9 +156,14 @@
             "b": {
               "72": 1
             }
-          }
+          },
+          "sized_in": 1,
+          "input_bytes": 87,
+          "sized_out": 1,
+          "result_bytes": 18
         }
-      }
+      },
+      "skills": {}
     }
   },
   "turns": {

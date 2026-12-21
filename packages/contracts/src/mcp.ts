@@ -137,6 +137,22 @@ export const SplitSchema = z.object({
 
 export const QueryCategorySchema = z.enum(["main", "subagent", "side"]);
 
+/** One tool or skill over a window. Sizes are means over the calls that report them (Claude only). */
+export const ToolRowSchema = z.object({
+  name: z.string(),
+  calls: count,
+  failures: count,
+  rejections: count,
+  /** failures / calls; null without calls. */
+  failure_rate: rate,
+  total_ms: count,
+  p50_ms: z.number().nonnegative().nullable(),
+  p90_ms: z.number().nonnegative().nullable(),
+  mean_input_bytes: z.number().nonnegative().nullable(),
+  mean_result_bytes: z.number().nonnegative().nullable(),
+});
+export type ToolRow = z.infer<typeof ToolRowSchema>;
+
 export const InsightsSchema = z.object({
   /**
    * Where tokens go. main: the main thread (`repl_main_thread`, Codex); subagent: `agent:*` query
@@ -149,6 +165,8 @@ export const InsightsSchema = z.object({
     completed: count,
     /** By agent type (at most 8), from `subagent_completed`. */
     by_type: z.array(z.object({ type: z.string(), count, total_tokens: count, tool_uses: count, duration_ms: count })),
+    /** Subagent tokens and cost by type (the `agent:*` query sources, type = last segment; at most 10, costliest first). */
+    tokens_by_type: z.array(SplitSchema.extend({ type: z.string() })),
   }),
   cache: z.object({
     /** cache_read / (input + cache_read + cache_write) tokens; null without input. */
@@ -190,6 +208,10 @@ export const InsightsSchema = z.object({
     /** Tools with failures or rejections first, then by calls (at most 10). `calls` includes nested Codex calls. */
     tools: z.array(z.object({ tool: z.string(), calls: count, failures: count, rejections: count, failure_rate: rate })),
   }),
+  /** Every tool by total time, longest first (at most 25). */
+  tools: z.array(ToolRowSchema),
+  /** Skills invoked through Claude's Skill tool, by total time (at most 25). Codex reports no skill use. */
+  skills: z.array(ToolRowSchema),
 });
 export type Insights = z.infer<typeof InsightsSchema>;
 
@@ -435,6 +457,7 @@ export const AgentInsightsInputSchema = z
     worktree: z.string().optional(),
     repo: z.string().optional(),
     session: z.string().optional().describe("Restrict to one session id."),
+    row_insights: z.boolean().default(false).describe("Add each row's full insights (cache, cost split, tools, skills); rows page to stay under the cap."),
     limit: z.number().int().min(1).max(200).default(50),
     cursor: z.string().optional(),
   })
@@ -459,6 +482,8 @@ export const InsightsRowSchema = z.object({
   tool_failure_rate: rate,
   tool_rejections: count,
   compactions: count,
+  /** With `row_insights`: the row's insights (lists emptied when the row would not fit the cap). */
+  insights: InsightsSchema.optional(),
 });
 export type InsightsRow = z.infer<typeof InsightsRowSchema>;
 
@@ -508,7 +533,7 @@ export const MCP_TOOLS = {
   },
   agent_insights: {
     description:
-      "Agent quality, latency and token efficiency over a time window, grouped by session, tool, day, worktree or repo: cost split main/subagent/side, cache hit rate and writes, time to first token, tool time and failures, rejections, retries, compactions, per-turn cost.",
+      "Agent quality, latency and token efficiency over a time window, grouped by session, tool, day, worktree or repo: cost split main/subagent/side, cache hit rate and writes, time to first token, tool time and failures, rejections, retries, compactions, per-turn cost; per-tool and per-skill tables (calls, failure rate, rejections, total/p50/p90 time, mean input/result bytes) and subagent tokens by type. Set row_insights for each row's own insights.",
     input: AgentInsightsInputSchema,
     output: AgentInsightsOutputSchema,
   },

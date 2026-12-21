@@ -77,7 +77,8 @@
     ],
     "subagents": {
       "completed": 0,
-      "by_type": []
+      "by_type": [],
+      "tokens_by_type": []
     },
     "cache": {
       "hit_rate": 0.797,
@@ -164,7 +165,22 @@
           "failure_rate": 0
         }
       ]
-    }
+    },
+    "tools": [
+      {
+        "name": "Bash",
+        "calls": 1,
+        "failures": 0,
+        "rejections": 0,
+        "failure_rate": 0,
+        "total_ms": 884,
+        "p50_ms": 884,
+        "p90_ms": 884,
+        "mean_input_bytes": 87,
+        "mean_result_bytes": 18
+      }
+    ],
+    "skills": []
   },
   "turns": {
     "count": 1,

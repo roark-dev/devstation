@@ -106,6 +106,7 @@ export function emptyAgg(): SessionAgg {
     turn_ttft_ms: emptyHist(),
     time_ms: { api: 0, tool: 0, blocked_on_user: 0, interaction: 0, receive_wait: 0 },
     tools: {},
+    skills: {},
   };
 }
 
@@ -121,14 +122,36 @@ function ms(v: number | null): number {
   return v === null ? 0 : Math.max(0, Math.round(v));
 }
 
-function toolStat(a: SessionAgg, name: string | null): SessionAgg["tools"][string] {
+type ToolStat = SessionAgg["tools"][string];
+
+function statIn(m: Record<string, ToolStat>, name: string | null): ToolStat {
   const k = name ?? "(unknown)";
-  let t = a.tools[k];
+  let t = m[k];
   if (t === undefined) {
-    t = { calls: 0, failures: 0, rejections: 0, ms: emptyHist() };
-    a.tools[k] = t;
+    t = { calls: 0, failures: 0, rejections: 0, ms: emptyHist(), sized_in: 0, input_bytes: 0, sized_out: 0, result_bytes: 0 };
+    m[k] = t;
   }
   return t;
+}
+
+function toolStat(a: SessionAgg, name: string | null): ToolStat {
+  return statIn(a.tools, name);
+}
+
+/** The tool's stat and, for a Skill call, the skill's. */
+function statsOf(a: SessionAgg, f: Facts): ToolStat[] {
+  return f.skill === null ? [toolStat(a, f.toolName)] : [toolStat(a, f.toolName), statIn(a.skills, f.skill)];
+}
+
+function mergeStat(p: ToolStat, v: ToolStat): void {
+  p.calls += v.calls;
+  p.failures += v.failures;
+  p.rejections += v.rejections;
+  histMergeInto(p.ms, v.ms);
+  p.sized_in += v.sized_in;
+  p.input_bytes += v.input_bytes;
+  p.sized_out += v.sized_out;
+  p.result_bytes += v.result_bytes;
 }
 
 /**
@@ -177,21 +200,26 @@ export function foldRecord(a: SessionAgg, f: Facts, row: NormalizedTokenRow | nu
     case "tool_decision":
       if (f.rejected) {
         a.errors.tool_rejected += 1;
-        toolStat(a, f.toolName).rejections += 1;
+        for (const t of statsOf(a, f)) t.rejections += 1;
       }
       break;
     case "tool_result": {
-      const t = toolStat(a, f.toolName);
-      t.calls += 1;
-      if (f.durationMs !== null) {
-        histAdd(t.ms, f.durationMs);
-        a.time_ms.tool += ms(f.durationMs);
+      for (const t of statsOf(a, f)) {
+        t.calls += 1;
+        if (f.durationMs !== null) histAdd(t.ms, f.durationMs);
+        if (f.success === false) t.failures += 1;
+        if (f.inputBytes !== null) {
+          t.sized_in += 1;
+          t.input_bytes += f.inputBytes;
+        }
+        if (f.resultBytes !== null) {
+          t.sized_out += 1;
+          t.result_bytes += f.resultBytes;
+        }
       }
+      if (f.durationMs !== null) a.time_ms.tool += ms(f.durationMs);
       if (!f.nested) a.tool_calls += 1;
-      if (f.success === false) {
-        a.errors.tool_failure += 1;
-        t.failures += 1;
-      }
+      if (f.success === false) a.errors.tool_failure += 1;
       break;
     }
     case "compaction": {
@@ -268,13 +296,8 @@ export function mergeInto(t: SessionAgg, s: SessionAgg): void {
   histMergeInto(t.api_ms, s.api_ms);
   histMergeInto(t.turn_ttft_ms, s.turn_ttft_ms);
   for (const k of Object.keys(t.time_ms) as (keyof SessionAgg["time_ms"])[]) t.time_ms[k] += s.time_ms[k];
-  for (const [k, v] of Object.entries(s.tools)) {
-    const p = toolStat(t, k);
-    p.calls += v.calls;
-    p.failures += v.failures;
-    p.rejections += v.rejections;
-    histMergeInto(p.ms, v.ms);
-  }
+  for (const [k, v] of Object.entries(s.tools)) mergeStat(toolStat(t, k), v);
+  for (const [k, v] of Object.entries(s.skills)) mergeStat(statIn(t.skills, k), v);
 }
 
 export function mergeAll(aggs: Iterable<SessionAgg>): SessionAgg {
@@ -308,6 +331,7 @@ export function canonicalAgg(a: SessionAgg): SessionAgg {
     api_ms: canonicalHist(a.api_ms),
     turn_ttft_ms: canonicalHist(a.turn_ttft_ms),
     tools: sortRec(a.tools, (t) => ({ ...t, ms: canonicalHist(t.ms) })),
+    skills: sortRec(a.skills, (t) => ({ ...t, ms: canonicalHist(t.ms) })),
   };
 }
 
@@ -471,6 +495,43 @@ export function toolFailureRate(a: SessionAgg): number | null {
   return ratio(a.errors.tool_failure, results);
 }
 
+/** Rows of a tool (or skill) map, longest total time first, then most calls, then name. */
+export function toolRows(m: Record<string, ToolStat>, max: number): Insights["tools"] {
+  return Object.entries(m)
+    .toSorted(byKey)
+    .toSorted((x, y) => y[1].ms.sum - x[1].ms.sum || y[1].calls - x[1].calls)
+    .slice(0, max)
+    .map(([name, t]) => ({
+      name,
+      calls: t.calls,
+      failures: t.failures,
+      rejections: t.rejections,
+      failure_rate: ratio(t.failures, t.calls),
+      total_ms: t.ms.sum,
+      p50_ms: histQuantile(t.ms, 0.5),
+      p90_ms: histQuantile(t.ms, 0.9),
+      mean_input_bytes: t.sized_in === 0 ? null : Math.round(t.input_bytes / t.sized_in),
+      mean_result_bytes: t.sized_out === 0 ? null : Math.round(t.result_bytes / t.sized_out),
+    }));
+}
+
+/** Subagent type of an `agent:*` query source: its last `:` segment (`agent:builtin:Explore` → `Explore`). */
+export function subagentType(source: string): string {
+  return source.split(":").at(-1) ?? source;
+}
+
+function subagentTokens(a: SessionAgg): Insights["subagents"]["tokens_by_type"] {
+  const by: Record<string, TokenTotals> = {};
+  for (const [src, t] of Object.entries(a.by_source)) if (categoryOf(src) === "subagent") addTo(by, subagentType(src), t);
+  return Object.entries(by)
+    .toSorted(byKey)
+    .toSorted((x, y) => y[1].cost_usd - x[1].cost_usd || y[1].requests - x[1].requests)
+    .slice(0, 10)
+    .map(([type, t]) => ({ type, ...split(t) }));
+}
+
+export const TOOL_ROWS_MAX = 25;
+
 export function toInsights(a: SessionAgg): Insights {
   const totals = aggTotals(a);
   const cat = costByCategory(a);
@@ -489,6 +550,7 @@ export function toInsights(a: SessionAgg): Insights {
         .toSorted((x, y) => y[1].count - x[1].count)
         .slice(0, 8)
         .map(([type, s]) => ({ type, ...s })),
+      tokens_by_type: subagentTokens(a),
     },
     cache: {
       hit_rate: cacheHitRate(totals),
@@ -524,6 +586,8 @@ export function toInsights(a: SessionAgg): Insights {
         .slice(0, 10)
         .map(([tool, t]) => ({ tool, calls: t.calls, failures: t.failures, rejections: t.rejections, failure_rate: ratio(t.failures, t.calls) })),
     },
+    tools: toolRows(a.tools, TOOL_ROWS_MAX),
+    skills: toolRows(a.skills, TOOL_ROWS_MAX),
   };
 }
 

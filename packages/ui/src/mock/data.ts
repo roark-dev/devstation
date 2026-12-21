@@ -743,6 +743,7 @@ export async function createMock(opts: MockOptions = {}) {
         tool_failure_rate: s.view.insights.quality.tool_failure_rate,
         tool_rejections: s.view.insights.quality.errors.tool_rejected,
         compactions: s.view.insights.quality.compactions.count,
+        ...(q.row_insights ? { insights: s.view.insights } : {}),
       }));
       return Promise.resolve({
         group_by: q.group_by,

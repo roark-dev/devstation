@@ -65,7 +65,7 @@ describe("M6 in Chrome", () => {
     const screens: [string, string][] = [
       [UI_PATHS.overview, `[data-worktree="${FLAGGED}"]`],
       [UI_PATHS.worktree("fixture-main-e205"), '[data-service="api"] [data-port="41000"]'],
-      [UI_PATHS.sessions, `[data-session="${SESSION}"]`],
+      [UI_PATHS.sessions, `[data-panel="cache"] [data-cache="overall"]`],
       [UI_PATHS.session(SESSION), '[data-entry="api_request"]'],
       [UI_PATHS.appLogs, `[data-trace="${TRACE}"]`],
       [UI_PATHS.trace(TRACE), "[data-span]"],
@@ -87,13 +87,17 @@ describe("M6 in Chrome", () => {
       (window as unknown as { marker: number }).marker = 1;
     });
     await page.click('nav a[href="/sessions"]');
+    // The dashboard comes first; the sessions table is collapsed until opened.
+    await page.waitForSelector('[data-panel="tools"]');
+    expect(await page.locator(`[data-session="${SESSION}"]`).isVisible()).toBe(false);
+    await page.click("[data-sessions-list] > summary");
     await page.waitForSelector(`[data-session="${SESSION}"]`);
     await page.click(`a[href="${UI_PATHS.session(SESSION)}"]`);
     await page.waitForSelector('[data-entry="user_prompt"]');
     expect(new URL(page.url()).pathname).toBe(UI_PATHS.session(SESSION));
     expect(await page.evaluate(() => (window as unknown as { marker?: number }).marker)).toBe(1);
     await page.goBack();
-    await page.waitForSelector(`[data-session="${SESSION}"]`);
+    await page.waitForSelector(`[data-session="${SESSION}"]`, { state: "attached" });
     await page.close();
   });
 

@@ -59,7 +59,10 @@ function paintChrome(): void {
 
 function paintMain(): void {
   if (data === null) return;
+  // A repaint (background refresh) keeps the disclosures the user opened.
+  const open = new Set([...mainEl.querySelectorAll<HTMLDetailsElement>("details[data-keep-open]")].filter((d) => d.open).map((d) => d.dataset.keepOpen));
   mainEl.innerHTML = renderScreen(data, new Date(), notice).value;
+  for (const d of mainEl.querySelectorAll<HTMLDetailsElement>("details[data-keep-open]")) if (open.has(d.dataset.keepOpen)) d.open = true;
   document.title = `${mainEl.querySelector("h1")?.textContent ?? ""} · Devstation`;
 }
 

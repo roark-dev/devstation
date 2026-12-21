@@ -20,7 +20,8 @@ import { SETTING_FIELDS, SETTING_GROUPS, SETTING_PATHS, UI_PATHS, getPath, type 
 import { formatAge, formatBytes, formatCount, formatDuration, formatTime, formatUsd } from "./format.ts";
 import { html, raw, type Html } from "./html.ts";
 import { NAV, type UiRoute } from "./routes.ts";
-import type { ScreenData, SettingsDraft, SystemInfo } from "./screens.ts";
+import { renderDashboard } from "./dashboard.ts";
+import { WINDOWS, type ScreenData, type SettingsDraft, type SystemInfo } from "./screens.ts";
 
 // ---------------------------------------------------------------- layout
 
@@ -346,7 +347,9 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         <section class="panel"><h2>Agent sessions</h2>${sessionsTable(d.sessions, now)}</section>`;
     }
     case "sessions":
-      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted">Agent sessions from the last 7 days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}${sessionsTable(d.items, now)}`;
+      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted">Agent activity in the last ${WINDOWS.sessionsDays} days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}
+        ${renderDashboard(d.insights)}
+        <details class="panel sessions-list" data-sessions-list data-keep-open="sessions"><summary>Show sessions (${d.items.length})</summary>${sessionsTable(d.items, now)}</details>`;
     case "session": {
       const s = d.summary;
       return html`<h1 data-screen-title>Session ${d.id}</h1>

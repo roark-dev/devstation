@@ -36,6 +36,11 @@ const CLAUDE = {
   response: "response",
   error: "error",
   toolInput: "tool_input",
+  /** JSON string with OTEL_LOG_TOOL_DETAILS=1: `mcp_server_name`/`mcp_tool_name` (MCP), `skill_name` (Skill). */
+  toolParameters: "tool_parameters",
+  toolInputBytes: "tool_input_size_bytes",
+  toolResultBytes: "tool_result_size_bytes",
+  skillTool: "Skill",
   promptId: "prompt.id",
   querySource: "query_source",
   commandName: "command_name",
@@ -109,6 +114,8 @@ const CODEX = {
     reasoning: "codex.turn.token_usage.reasoning_output_tokens",
   },
   effort: "codex.turn.reasoning_effort",
+  /** Non-empty on MCP tool calls. */
+  mcpServer: "mcp_server",
   receiveWait: "codex.response.receive_wait_ms",
   events: {
     user_prompt: "codex.user_prompt",
@@ -271,12 +278,12 @@ export function classify(tool: AgentTool, rec: DecodedRecord): EventInfo {
       case CLAUDE.events.api_error:
         return { ...base, type: "api_error", durationMs, success: false, text: str(rec, CLAUDE.error) ?? base.text };
       case CLAUDE.events.tool_decision:
-        return { ...base, type: "tool_decision", toolName: str(rec, CLAUDE.toolName), text: null };
+        return { ...base, type: "tool_decision", toolName: toolLabel(tool, rec), text: null };
       case CLAUDE.events.tool_result:
         return {
           ...base,
           type: "tool_result",
-          toolName: str(rec, CLAUDE.toolName),
+          toolName: toolLabel(tool, rec),
           success: bool(rec, CLAUDE.success),
           durationMs,
           text: str(rec, CLAUDE.toolInput),
@@ -302,12 +309,12 @@ export function classify(tool: AgentTool, rec: DecodedRecord): EventInfo {
       return success === false ? { ...base, type: "api_error", success, durationMs, text: str(rec, CODEX.error) ?? base.text } : base;
     }
     case CODEX.events.tool_decision:
-      return { ...base, type: "tool_decision", toolName: str(rec, CODEX.toolName), text: null };
+      return { ...base, type: "tool_decision", toolName: toolLabel(tool, rec), text: null };
     case CODEX.events.tool_result:
       return {
         ...base,
         type: "tool_result",
-        toolName: str(rec, CODEX.toolName),
+        toolName: toolLabel(tool, rec),
         success: bool(rec, CODEX.success),
         durationMs,
         text: str(rec, CODEX.output_text),
@@ -315,6 +322,46 @@ export function classify(tool: AgentTool, rec: DecodedRecord): EventInfo {
     default:
       return base;
   }
+}
+
+// ---------------------------------------------------------------- tool names
+
+/** Claude `tool_parameters` as an object; null when absent or not JSON. */
+function toolParameters(rec: DecodedRecord): Record<string, unknown> | null {
+  const raw = str(rec, CLAUDE.toolParameters);
+  if (raw === null) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function nonEmpty(v: unknown): string | null {
+  return typeof v === "string" && v !== "" ? v : null;
+}
+
+/**
+ * A tool call's name: MCP tools as `mcp__<server>__<tool>` when the record names server and tool
+ * (Claude `tool_parameters`, Codex `mcp_server`), else the reported `tool_name`.
+ */
+export function toolLabel(tool: AgentTool, rec: DecodedRecord): string | null {
+  const name = str(rec, tool === "claude-code" ? CLAUDE.toolName : CODEX.toolName);
+  if (tool === "codex") {
+    const server = str(rec, CODEX.mcpServer);
+    return server !== null && name !== null ? `mcp__${server}__${name}` : name;
+  }
+  const p = toolParameters(rec);
+  const server = nonEmpty(p?.mcp_server_name);
+  const mcpTool = nonEmpty(p?.mcp_tool_name);
+  return server !== null && mcpTool !== null ? `mcp__${server}__${mcpTool}` : name;
+}
+
+/** The skill a Claude Skill tool call ran (`tool_parameters.skill_name`, `(unknown)` without it); null for other calls. */
+export function skillOf(tool: AgentTool, rec: DecodedRecord): string | null {
+  if (tool !== "claude-code" || str(rec, CLAUDE.toolName) !== CLAUDE.skillTool) return null;
+  return nonEmpty(toolParameters(rec)?.skill_name) ?? "(unknown)";
 }
 
 // ---------------------------------------------------------------- token rows
@@ -450,6 +497,11 @@ export interface Facts {
   /** Codex turn span: the turn's token usage (requests 0) and reasoning effort. */
   turnTotals: TokenTotals | null;
   effort: string | null;
+  /** Tool calls through Claude's Skill tool: the skill. */
+  skill: string | null;
+  /** Claude tool_result sizes. */
+  inputBytes: number | null;
+  resultBytes: number | null;
 }
 
 const REJECTED_DECISIONS = new Set(["reject", "rejected", "deny", "denied", "abort"]);
@@ -490,6 +542,9 @@ export function factsOf(tool: AgentTool, rec: DecodedRecord): Facts {
     receiveWaitMs: null,
     turnTotals: null,
     effort: null,
+    skill: null,
+    inputBytes: null,
+    resultBytes: null,
   };
   if (rec.signal === "metrics") return f;
   if (rec.signal === "traces") {
@@ -519,9 +574,16 @@ export function factsOf(tool: AgentTool, rec: DecodedRecord): Facts {
     case "api_error":
       return { ...f, kind: "api_error" };
     case "tool_decision":
-      return { ...f, kind: "tool_decision", rejected: decision !== null && REJECTED_DECISIONS.has(decision.toLowerCase()) };
+      return { ...f, kind: "tool_decision", skill: skillOf(tool, rec), rejected: decision !== null && REJECTED_DECISIONS.has(decision.toLowerCase()) };
     case "tool_result":
-      return { ...f, kind: "tool_result", nested: !claude && (str(rec, CODEX.callId) ?? "").startsWith(CODEX.nestedCallPrefix) };
+      return {
+        ...f,
+        kind: "tool_result",
+        skill: skillOf(tool, rec),
+        inputBytes: claude ? count(rec, CLAUDE.toolInputBytes) : null,
+        resultBytes: claude ? count(rec, CLAUDE.toolResultBytes) : null,
+        nested: !claude && (str(rec, CODEX.callId) ?? "").startsWith(CODEX.nestedCallPrefix),
+      };
     default:
       break;
   }
