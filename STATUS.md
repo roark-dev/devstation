@@ -39,6 +39,63 @@ the M7 checks, the eval station.
   `shell_hook` (`eval "$(devstation shell-init zsh)"` in `~/.zshrc`). `devstation` is not on PATH yet.
 - Not verified: M2 "daemon running after logout and login" (manual).
 
+## Fixes 2026-12-21 (branch `fix/timeline-doctor-storage`)
+
+Not yet live: the running daemon still runs `main` until the lead merges and restarts it.
+
+1. **Session timeline.** The reported symptom (timeline entries with `attributes: {}` and an empty `snippet`) did not
+   reproduce: timeline entries have no such fields (`telemetry_search` matches do); the prompt is in the entry's
+   `text`. Checked on the live daemon: a Claude Code and a Codex session started after prompt logging was turned on
+   (records from 18:24Z on) show their prompt text in the timeline; earlier records carry `<REDACTED>` in both `prompt`
+   and `prompt_text`. Actually missing for DESIGN's "turns, tool calls, durations and tokens": tool spans
+   (`claude_code.tool`, `.tool.execution`, `.tool.blocked_on_user`, Codex `exec_command` …) had `tool_name: null`.
+   Fix (`normalize.ts` `classify`): spans take `tool_name` from the record; the Claude Code prompt falls back to
+   `prompt_text` when `prompt` is absent or `<REDACTED>`. Entry text stays capped at 2 KB, pages at the 50 KB cap.
+   Tests: `read-path/test/timeline.test.ts` (fixtures for both tools, synthetic `prompt_text` records, fast-check:
+   any prompt is a bounded prefix and every page fits the cap); `ui/test/screens.test.ts` (session page shows the
+   escaped prompt, tool tag, duration); `daemon/test/ui-live.int.test.ts` now checks the fixture prompt and the `Bash`
+   tag on the session page from a real daemon in Chrome (passed). Not done: no explicit turn grouping (Claude Code
+   `prompt.id`, Codex `turn.id`); it would need a contract field.
+2. **`doctor` queue check passed against another project's container.** Cause: the check only sent `ListQueues` to
+   `queue.endpoint`; `preview-photo-queue-1` (another project) answers on 9324 while `devstation-elasticmq-1` has been
+   exited since 2026-12-19. The overview had no queue check at all (only the collector's sending-queue depth).
+   Fix: every published stack port (collector 4317/4318, RustFS endpoint + console, Postgres, ElasticMQ) must be
+   published by this Compose project's own service, per `docker ps` (`parsePublishedPorts`). Another container: the
+   check fails naming it (`… is held by container preview-photo-queue-1 (Compose project preview, service
+   photo-queue), not devstation's elasticmq`), fix `stop it (docker stop …), then devstation up; or set
+   queue.endpoint in config.json to another port`. A non-Docker process: fails with an `lsof` hint. Docker
+   unreachable: ownership is not judged (the probes and the `docker` check decide). `up` names the holder in its
+   port conflict. Contract: `ServiceCheck.name` gains `queue`; `health()` includes it when the queue is local, so the
+   pipeline panel, the `check_failed:queue` warning/notification and the UI banner ("Queue (ElasticMQ)") show it.
+   Tests: `ingest/test/ports.test.ts` (parser + property), `ingest/test/module.test.ts` "port ownership" (fakes:
+   foreign ElasticMQ, foreign Jaeger on 4318, non-Docker 5432, Docker unreachable, `up` conflict),
+   `daemon/test/overview.test.ts`, `ui/test/screens.test.ts`, and `ingest/test/stack.int.test.ts` (throwaway stack,
+   its ElasticMQ stopped, a dummy listener on its port: doctor fails, passed). Live: once restarted, `doctor` and the
+   overview will report the queue as down until `preview-photo-queue-1` is stopped and `devstation up` is run (owner
+   decision; nothing was stopped).
+3. **Stale storage, `job … failed` with `error: ""`.** Cause (from `~/.devstation/devstationd.log`): the daemon
+   restarted at 2026-12-19T15:08Z while Docker (colima) was not running ("stack did not come up … Cannot connect to
+   the Docker daemon"); RustFS was unreachable, so indexer and storage-accounting failed every tick (also the daily
+   `storage-accounting-full` and `retention-sweep`). The empty error: the AWS SDK rethrows Node's `AggregateError`
+   (message `""`, `code: ECONNREFUSED`) when `localhost` resolves to ::1 and 127.0.0.1 and both refuse; reproduced
+   against a closed port. After the 18:19Z restart Docker came back at about 18:21Z, the stack's containers restarted
+   on their own (`restart: unless-stopped`), and the jobs have succeeded since: no failure logged after
+   18:21:04Z, `/api/storage` `taken_at` 18:24:35Z, indexer lag 16 s. Root cause is environmental, not our code.
+   Fix: `contracts` `errorMessage`/`errorFields` (never empty: inner errors, code, AWS HTTP status, non-Error
+   rejections, cause chain); the scheduler logs `{error, error_name, error_cause}`, e.g. `ECONNREFUSED: connect
+   ECONNREFUSED ::1:9000; connect ECONNREFUSED 127.0.0.1:9000` / `AggregateError`; daemon start and stack-up logs and
+   the ingest health details use the same text. The storage panel warns `storage_stale` when the snapshot is older
+   than 2 × `jobs.storage_accounting_minutes` (10 min by default); the UI shows storage warnings already.
+   Tests: `contracts/test/errors.test.ts` (+ property), `daemon/test/daemon.test.ts` scheduler, `read-path/test/
+   overview.test.ts` (+ property). Not changed: the daemon tries `stack up` once at start and never retries; here the
+   restart policy covered it, except `devstation-elasticmq-1`, which cannot start while 9324 is taken (bug 2).
+
+Gates on this branch: `pnpm lint` 0, `pnpm typecheck` 0, `pnpm test` 0 (39 files, 354 tests), schemas `--check` 0.
+Int: `ingest/test/stack.int.test.ts` 8/8 (first run: "restarting the store during a send" failed once with an
+AWS SDK XML parse error from a `list` while RustFS was restarting; `waitFor` does not catch it; pre-existing, passed
+on re-run), `daemon/test/ui-live.int.test.ts` 1/1, `daemon/test/cli.int.test.ts` + `failure.int.test.ts` 10/10.
+Also fixed a flaky unit assertion (`down` without `-v` matched a random temp dir containing `-v`).
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):

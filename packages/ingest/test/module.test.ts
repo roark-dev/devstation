@@ -218,7 +218,10 @@ describe("down and status", () => {
     const m = createIngestModule(h.deps, h.opts);
     await m.up();
     const s = await m.down();
-    expect(composeCalls(h).find((c) => c.includes("down"))).not.toMatch(/-v|--volumes/);
+    // Whole arguments only: the temp dir in `-f` is random and can contain "-v".
+    const down = h.calls.find((c) => c[1] === "compose" && c.includes("down")) ?? [];
+    expect(down).toContain("down");
+    expect(down.filter((a) => a === "-v" || a === "--volumes")).toEqual([]);
     expect(s.running).toBe(false);
   });
 });
