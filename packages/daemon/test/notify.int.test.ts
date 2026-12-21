@@ -15,7 +15,8 @@ let s: Station;
 
 beforeAll(async () => {
   // Idle after a fraction of a second, so the reaper wants this worktree at once; report-only mode.
-  s = await startStation({ config: { reaper: { enabled: false, idle_hours: 0.0001, quiet_minutes: 0 } } });
+  // Notifications are off by default (Settings); this check is about them, so turn them on.
+  s = await startStation({ config: { reaper: { enabled: false, idle_hours: 0.0001, quiet_minutes: 0 }, notifications: { enabled: true } } });
   await s.waitReady();
 }, 300_000);
 

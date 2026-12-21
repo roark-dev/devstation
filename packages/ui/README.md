@@ -9,7 +9,7 @@ and report to the lead.
 
 **Build:**
 - A static single-page app built to `packages/ui/dist/` (the daemon serves it at `/` and falls back to `index.html` for
-  client routes). Six screens: Overview, Worktree, Sessions, App logs, Spend, System, plus a reserved Review nav slot.
+  client routes). Six screens: Overview, Worktree, Sessions, App logs, Spend, Settings (was System; `/system` still opens it), plus a reserved Review nav slot.
   Stable URLs from `UI_PATHS` (contract `api.ts`). Talk to the API only through `ROUTES` and `/api/events`; parse every
   response with its contract schema.
 - A mock API server for development and tests that serves `ROUTES` from data built from

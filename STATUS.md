@@ -96,6 +96,145 @@ AWS SDK XML parse error from a `list` while RustFS was restarting; `waitFor` doe
 on re-run), `daemon/test/ui-live.int.test.ts` 1/1, `daemon/test/cli.int.test.ts` + `failure.int.test.ts` 10/10.
 Also fixed a flaky unit assertion (`down` without `-v` matched a random temp dir containing `-v`).
 
+## Settings (2026-12-21, branch `feat/settings`)
+
+Not yet live: the running daemon still runs `main` until the lead merges, rebuilds the web UI
+(`pnpm --filter @devstation/ui build`) and restarts it. The Electron shell code did not change, so
+`Devstation.app` needs no reinstall (it loads the daemon's page, which carries the new screen).
+
+**Done**
+
+1. **Popups off by default.** Both popups came from one source: the daemon's `notification` events on
+   `/api/events`, shown as in-app toasts by `ui/src/web/main.ts` and as macOS banners by the Electron
+   shell (`ui/src/shell/core.ts`). New config `notifications.enabled` (default **false**); the daemon's
+   `deps.notify` (used by ingest, the reaper and the overview watch) emits the event only when it is on,
+   and logs `notification not sent …` otherwise. Warnings are computed as before, so the overview banner
+   and the pipeline/storage/worktree panels still show them.
+2. **System → Settings.** Nav label, UI path `/settings` (`UI_PATHS.settings`; `UI_PATHS.system` removed,
+   `LEGACY_UI_PATHS` maps `/system` → `/settings`). The daemon answers `GET /system` with a 301 to
+   `/settings` (query kept); the UI parses `/system` as Settings and rewrites the address bar;
+   `devstation://system` opens `/settings`. Warning links that pointed at `/system` point at `/settings`.
+   "Pinned versions" is removed from the screen (`/api/system` still returns `images`). Kept: version,
+   state directory, reaper log, audit trail, and the full config read-only in a collapsed block
+   (credentials redacted).
+3. **Settings forms** (`contracts/src/settings.ts` lists the editable fields): Retention (`agent_days`,
+   `index_days`, `app_days`, `tombstone_days`), Warnings (five), MCP (`response_cap_bytes`,
+   `max_search_window_days`), Notifications, Ports and endpoints (`ports.daemon`, `otlp_http`,
+   `otlp_grpc`, `postgres`, `store_console`, `store.endpoint` (empty = AWS S3), `queue.endpoint`). Each
+   field shows its default, a "changed" mark when the saved value differs, a per-field "Reset to default"
+   (fills the default in the form; Save applies it), "applies at once" / "needs a restart", and the
+   running value when a saved restart setting is pending. Images are not config (pinned in code,
+   `IMAGES`), so they are not editable. Credentials are neither shown nor editable: `/api/config` and
+   now `/api/system` redact `secret`/`password`/`access_key` values.
+4. **API** (contracts `api.ts`): `GET /api/config` (saved, running, defaults, overrides, pending restart
+   settings, whether supervised), `POST /api/config/preview`, `PATCH /api/config`
+   (`{set: {<path>: value}, confirm_retention_decrease}`), `POST /api/daemon/restart`. `RouteDef` gains
+   `PATCH` and `guarded`; `ApiError.code` gains `forbidden`. A patch is validated with `ConfigSchema` (zod 4)
+   plus port rules (no two settings on one port, none inside the worktree range) and, for a changed port,
+   `isPortFree` (ingest `docker.ts`); refusals are 400 with `details.fields` (one message per path), shown
+   next to the fields. Persistence: `config.json` holds only values that differ from the defaults (a
+   value set back to its default drops out), written temp file + rename, the previous file copied first
+   to `config.json.bak`. Every PATCH and restart is in `audit.log` (`detail.changes` from → to, backup
+   path, whether a retention decrease was confirmed; refused requests with `detail.refused`).
+   Note: the first save rewrites a full config.json (as `devstation e2e` stations write) to overrides
+   only; the effective config is the same and the old file is in the backup.
+5. **Live vs restart.**
+   | Group | How it applies |
+   | --- | --- |
+   | Retention | Live. Written into the running config; ingest `applyRetention()` re-renders the lifecycle rules from it and puts them on the bucket (result in the response: applied / read back / error); the sweeper renders rules per run, so it uses the new days. `tombstone_days` is stored only: nothing prunes reaped registry entries yet (pre-existing gap). |
+   | Warnings | Live: the overview and storage panel read `config.warnings` per call. |
+   | MCP | Live: queries read `config.mcp` per call; the HTTP MCP handler now reads the cap per request (`stdio` MCP processes read config at their own start). |
+   | Notifications | Live (the notify gate reads it per call). |
+   | Ports and endpoints | Saved, not applied: the response says `restart_required` and the screen shows a "Restart needed" panel. On start the daemon re-renders and brings up the stack with the new ports. Worktree env files and agent settings that name an old port are not rewritten. |
+   Mechanism: every module holds the same `deps.config` object; live settings are written into it in
+   place, so modules must read it at call time (the two places that captured values, ingest's rules and
+   the MCP cap, now do).
+6. **Restart.** The daemon exits only when it is devstationd under its LaunchAgent: parent is launchd
+   (ppid 1) and `XPC_SERVICE_NAME` equals `dev.devstation.devstationd` (checked read-only on the live
+   daemon: both hold). The plist has `KeepAlive true` (and `ThrottleInterval 10`), so launchd starts it
+   again. Then `POST /api/daemon/restart` answers first and exits 0 after 200 ms via the normal
+   SIGTERM path; the page polls `/api/health` for a new pid and reloads. Otherwise the daemon keeps
+   running and returns what to do (stop it and start it the same way); the screen shows that text
+   instead of the button.
+7. **Shortening retention.** If `agent_days`, `index_days` or `app_days` gets shorter, Save first calls the
+   preview: a listing of each shortened prefix, the objects the new rule expires (the sweeper's test: the
+   key's day is past the rule), as objects/bytes per rule and per area (the key path before its date,
+   e.g. `agent/claude-code/logs`). The screen shows it with "Delete and save" / "Cancel". `PATCH`
+   without `confirm_retention_decrease: true` is 409 and writes nothing. Deletion itself is still the
+   store's lifecycle scanner or the next daily sweep, not immediate.
+8. **Write guard.** Per-daemon token: 32 random bytes generated at start, never written to disk. The
+   daemon injects it into the UI page as `<meta name="devstation-token">` (only when the `Host` header
+   is its own 127.0.0.1/localhost:port, so a DNS-rebinding page gets none; `cache-control: no-store`).
+   The UI sends it as `x-devstation-token` on writes. Guarded routes (preview, PATCH, restart) need an
+   `Origin` equal to the daemon's own origin, its own `Host`, and the token (constant-time compare);
+   else 403 `forbidden`. Also, any mutating route now refuses a request whose `Origin` is another origin
+   (a web page posting blind with `text/plain` previously reached e.g. `POST /api/reap`); the CLI sends
+   no `Origin` and is unaffected. Cross-origin reads were and are blocked by the browser (no CORS).
+
+**Defaults and deviations**
+
+- `notifications.enabled` defaults to **false** (owner request). **Deviation from DESIGN.md** ("A warning
+  on any panel also raises a desktop notification"; the shell's "native notifications fed by the event
+  stream"): notifications are opt-in in Settings.
+- **Deviation:** DESIGN's "System" screen ("Config, pinned versions, reaper log and audit trail") is now
+  **Settings**, and **pinned versions are no longer shown**.
+- Retention decreases need confirmation only for the three bucket rules; `tombstone_days` deletes no
+  telemetry.
+- Backup: one `config.json.bak` (the previous file), not a history; `audit.log` holds every change.
+- The preview judges age by the key's date (as the sweeper does); RustFS/S3 lifecycle judge object age,
+  so for objects written late (collector queue replay) the store may delete them later than shown.
+
+**Verified (automated)**
+
+- `contracts/test/settings.test.ts` (fast-check: overrides ∘ defaults = effective config and no override
+  equals its default; any valid partial patch applies exactly; any invalid value is refused on its
+  field), `ingest/test/retention.test.ts` (preview per rule/area; property: preview = what the sweeper
+  then deletes), `ingest/test/module.test.ts` (applyRetention re-puts rules, sweeper uses the new days;
+  store refusal reported), `ingest/test/launchagent.test.ts` (launchd detection),
+  `read-path/test/m4.test.ts` (MCP cap changed live).
+- `daemon/test/settings.test.ts`: persistence across a daemon restart on a temp state dir (overrides only,
+  backup, no temp files, audit entry); invalid values → 400 field errors and an untouched file;
+  fast-check persist → load round-trip and "an invalid value never changes the file"; preview +
+  409 without confirmation + save with it; live lifecycle re-apply and sweep; warnings/MCP/notifications
+  live; ports saved for restart and a taken port refused; restart supervised vs not; guard (foreign
+  Origin, no Origin, no/wrong token, foreign Host, any cross-origin write; localhost accepted);
+  `/system` 301; notifications off → no events while the overview keeps its warnings, on → events.
+- `ui/test/routes.test.ts`, `screens.test.ts`, `mock.test.ts` (Settings render, typed patch from the
+  form, preview/confirm and field-error flows on the mock).
+- `daemon/test/settings-ui.int.test.ts` (new): real daemon + built UI in headless Chrome: `/system` lands
+  on Settings, save/mark/reset, field errors, preview → cancel → confirm with lifecycle re-applied, port
+  change shows the restart panel, and a page on another local origin cannot restart or change settings.
+- Updated: `failure.int.test.ts` and `notify.int.test.ts` turn notifications on (they test them);
+  `ui-live.int.test.ts` and `ui/test/ui.int.test.ts` load `/settings` instead of `/system`.
+
+Gates on this branch (exit codes captured directly):
+
+| Gate | Exit | Result |
+| --- | --- | --- |
+| `pnpm lint` (oxlint && eslint) | 0 | clean |
+| `pnpm typecheck` | 0 | |
+| `pnpm test` | 0 | 41 files, 402 tests (was 39 / 354); run twice |
+| `pnpm schemas --check` | 0 | `config.schema.json`, `api.json` regenerated |
+| int `daemon/test/settings-ui.int.test.ts` (new) | 0 | 6/6 |
+| int `ui/test/ui.int.test.ts` | 0 | 10/10 |
+| int `daemon/test/notify.int.test.ts` | 0 | 1/1 |
+| int `daemon/test/failure.int.test.ts` | 0 | 3/3 |
+| int `daemon/test/ui-live.int.test.ts` | 0 | 1/1 |
+
+One property test of mine (`contracts/test/settings.test.ts`) failed once on a generator bug (a random
+port equal to an unpatched default port); the generator now avoids default ports, and the file passed
+five reruns plus two full runs.
+
+**Not verified / pending**
+
+- The restart under the real LaunchAgent was not exercised (would restart the live daemon); the exit path
+  is unit-tested with a fake supervisor and the launchd detection was checked read-only on the live
+  process.
+- The macOS banner itself (as before): the switch stops the events the shell turns into banners; the
+  shell was not run.
+- A daemon port change: the page cannot follow to the new port by itself (it says so); the Dock app reads
+  `ports.daemon` from config.json at launch, so relaunch it after such a change.
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):
@@ -248,6 +387,9 @@ Both fixes are confirmed by the passing lead run above.
     real data or the canonical ports.
 17. **Spec gap:** DESIGN's CLI list has no command to install the LaunchAgent. `@devstation/ingest`
     `installLaunchAgent` writes the plist; loading it (`launchctl bootstrap`) is an owner step.
+18. **Notifications off by default** (`notifications.enabled`, Settings; owner request): DESIGN says every
+    warning raises a desktop notification. Warnings stay on the overview. See "Settings".
+19. **System screen renamed Settings, pinned versions not shown** (owner request); `/system` redirects.
 
 
 ## Owner decisions

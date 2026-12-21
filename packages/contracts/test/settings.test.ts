@@ -17,8 +17,14 @@ import {
   type SettingPath,
 } from "../src/index.ts";
 
+/** The default ports: a partial patch keeps the defaults it does not set, so generated ports avoid them. */
+const DEFAULT_PORTS = new Set([4317, 4318, 4700, 5432, 9000, 9001, 9324]);
+
 /** Seven distinct ports below the worktree range (41000–41999), one per port-like setting. */
-const portSet = fc.uniqueArray(fc.integer({ min: 1024, max: 40_999 }), { minLength: 7, maxLength: 7 });
+const portSet = fc.uniqueArray(
+  fc.integer({ min: 1024, max: 40_999 }).filter((p) => !DEFAULT_PORTS.has(p)),
+  { minLength: 7, maxLength: 7 },
+);
 
 /** Any valid value for every editable setting. */
 const validSettings = fc

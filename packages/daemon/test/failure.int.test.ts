@@ -30,7 +30,8 @@ async function bodiesUnder(s: Station, prefix: string): Promise<string[]> {
 describe("failure tests against an in-process daemon", () => {
   let s: Station;
   beforeAll(async () => {
-    s = await startStation();
+    // Notifications are off by default (Settings); these checks are about them, so turn them on.
+    s = await startStation({ config: { notifications: { enabled: true } } });
     await s.waitReady();
   }, 300_000);
   afterAll(async () => {
