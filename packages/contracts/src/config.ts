@@ -126,6 +126,15 @@ export const ConfigSchema = z
         max_search_window_days: z.number().positive().default(7),
       })
       .prefault({}),
+    /**
+     * In-app toasts and macOS notification banners for new warnings. Off by default (owner
+     * decision, a deviation from DESIGN.md): warnings always show on the overview.
+     */
+    notifications: z
+      .object({
+        enabled: z.boolean().default(false),
+      })
+      .prefault({}),
   })
   .strict();
 

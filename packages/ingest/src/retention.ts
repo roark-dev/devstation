@@ -3,7 +3,15 @@
  * fallback sweeper that applies the same table when the store's lifecycle cannot be trusted.
  * Keys are date-partitioned, so the sweeper deletes by the day in the key.
  */
-import { TOP_PREFIXES, type DevstationConfig, type LifecycleRule, type StoreClient } from "@devstation/contracts";
+import {
+  TOP_PREFIXES,
+  retentionDecreases,
+  type DevstationConfig,
+  type LifecycleRule,
+  type RetentionPreview,
+  type SettingPath,
+  type StoreClient,
+} from "@devstation/contracts";
 
 const DAY_MS = 86_400_000;
 
@@ -59,4 +67,53 @@ export async function sweep(store: StoreClient, rules: readonly LifecycleRule[],
     deleted += keys.length;
   }
   return deleted;
+}
+
+/** The setting behind each lifecycle rule. */
+const RULE_SETTING: Record<string, SettingPath> = {
+  "devstation-agent": "retention.agent_days",
+  "devstation-index": "retention.index_days",
+  "devstation-app": "retention.app_days",
+};
+
+/** The key path before its date partition, e.g. `agent/claude-code/logs`; the whole key if undated. */
+export function keyArea(key: string): string {
+  const parts = key.split("/");
+  const i = parts.findIndex((p, n) => n > 0 && /^\d{4}$/.test(p));
+  return i < 0 ? key : parts.slice(0, i).join("/");
+}
+
+/**
+ * What the shorter rules of `next` would delete, from a listing of each shortened rule's prefix:
+ * every dated object past its new rule (the sweeper's test). Null when no bucket retention
+ * setting gets shorter. The store's own lifecycle scanner expires by object age, so it can lag.
+ */
+export async function retentionPreview(store: StoreClient, current: DevstationConfig, next: DevstationConfig, now: Date): Promise<RetentionPreview | null> {
+  const shorter = new Set(retentionDecreases(current, next));
+  if (shorter.size === 0) return null;
+  const before = new Map(lifecycleRules(current).map((r) => [r.id, r.expiration_days]));
+  const rules: RetentionPreview["rules"] = [];
+  const areas = new Map<string, { objects: number; bytes: number }>();
+  for (const rule of lifecycleRules(next)) {
+    const path = RULE_SETTING[rule.id];
+    if (path === undefined || !shorter.has(path)) continue;
+    const listed = await store.list(rule.prefix);
+    const expired = new Set(expiredKeys(listed.map((o) => o.key), [rule], now));
+    let objects = 0;
+    let bytes = 0;
+    for (const o of listed) {
+      if (!expired.has(o.key)) continue;
+      objects++;
+      bytes += o.size;
+      const a = areas.get(keyArea(o.key)) ?? { objects: 0, bytes: 0 };
+      areas.set(keyArea(o.key), { objects: a.objects + 1, bytes: a.bytes + o.size });
+    }
+    rules.push({ path, prefix: rule.prefix, from_days: before.get(rule.id) ?? rule.expiration_days, to_days: rule.expiration_days, objects, bytes });
+  }
+  return {
+    listed_at: now.toISOString(),
+    rules,
+    areas: [...areas].map(([area, v]) => ({ area, ...v })).toSorted((a, b) => b.bytes - a.bytes || a.area.localeCompare(b.area)),
+    total: { objects: rules.reduce((n, r) => n + r.objects, 0), bytes: rules.reduce((n, r) => n + r.bytes, 0) },
+  };
 }

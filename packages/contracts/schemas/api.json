@@ -4,6 +4,7 @@
     "path": "/api/health",
     "module": "daemon",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "health response",
@@ -42,6 +43,7 @@
     "path": "/api/overview",
     "module": "daemon",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "overview response",
@@ -908,6 +910,7 @@
     "path": "/api/doctor",
     "module": "ingest",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "doctor response",
@@ -965,6 +968,7 @@
     "path": "/api/stack",
     "module": "ingest",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "stackStatus response",
@@ -1026,6 +1030,7 @@
     "path": "/api/stack/up",
     "module": "ingest",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "stackUp request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1093,6 +1098,7 @@
     "path": "/api/stack/down",
     "module": "ingest",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "stackDown request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1160,6 +1166,7 @@
     "path": "/api/repos",
     "module": "worktrees",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "reposList response",
@@ -1328,6 +1335,7 @@
     "path": "/api/repos",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "repoAdd request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1508,6 +1516,7 @@
     "path": "/api/worktrees",
     "module": "worktrees",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "worktreesList response",
@@ -1789,6 +1798,7 @@
     "path": "/api/worktrees/:id",
     "module": "daemon",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "worktreeGet response",
@@ -2500,6 +2510,7 @@
     "path": "/api/worktrees",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "worktreeCreate request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2801,6 +2812,7 @@
     "path": "/api/worktrees/adopt",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "worktreeAdopt request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3094,6 +3106,7 @@
     "path": "/api/worktrees/:id/rm",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "worktreeRemove request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3511,6 +3524,7 @@
     "path": "/api/worktrees/:id/keep",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "worktreeKeep request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -3811,6 +3825,7 @@
     "path": "/api/worktrees/:id/db/reset",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "dbReset request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4100,6 +4115,7 @@
     "path": "/api/reap",
     "module": "worktrees",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "reap request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4445,6 +4461,7 @@
     "path": "/api/reaper/log",
     "module": "worktrees",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "reaperLog response",
@@ -4624,6 +4641,7 @@
     "path": "/api/telemetry/list",
     "module": "read_path",
     "mutates": false,
+    "guarded": false,
     "request": {
       "title": "telemetryList request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -4998,6 +5016,7 @@
     "path": "/api/telemetry/get",
     "module": "read_path",
     "mutates": false,
+    "guarded": false,
     "request": {
       "title": "telemetryGet request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5718,6 +5737,7 @@
     "path": "/api/telemetry/search",
     "module": "read_path",
     "mutates": false,
+    "guarded": false,
     "request": {
       "title": "telemetrySearch request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -5920,6 +5940,7 @@
     "path": "/api/telemetry/spend",
     "module": "read_path",
     "mutates": false,
+    "guarded": false,
     "request": {
       "title": "tokenSpend request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6142,6 +6163,7 @@
     "path": "/api/index/rebuild",
     "module": "read_path",
     "mutates": true,
+    "guarded": false,
     "request": {
       "title": "indexRebuild request",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -6188,6 +6210,7 @@
     "path": "/api/storage",
     "module": "read_path",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "storage response",
@@ -6428,6 +6451,7 @@
     "path": "/api/system",
     "module": "daemon",
     "mutates": false,
+    "guarded": false,
     "request": null,
     "response": {
       "title": "system response",
@@ -6835,6 +6859,19 @@
                 "max_search_window_days"
               ],
               "additionalProperties": false
+            },
+            "notifications": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -6848,7 +6885,8 @@
             "jobs",
             "worktree_ports",
             "warnings",
-            "mcp"
+            "mcp",
+            "notifications"
           ],
           "additionalProperties": false
         },
@@ -7094,6 +7132,3238 @@
         "images",
         "reaper_log",
         "audit"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "configGet": {
+    "method": "GET",
+    "path": "/api/config",
+    "module": "daemon",
+    "mutates": false,
+    "guarded": false,
+    "request": null,
+    "response": {
+      "title": "configGet response",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "saved": {
+          "type": "object",
+          "properties": {
+            "ports": {
+              "type": "object",
+              "properties": {
+                "otlp_http": {
+                  "default": 4318,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "otlp_grpc": {
+                  "default": 4317,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "daemon": {
+                  "default": 4700,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "postgres": {
+                  "default": 5432,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "store_console": {
+                  "default": 9001,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              },
+              "required": [
+                "otlp_http",
+                "otlp_grpc",
+                "daemon",
+                "postgres",
+                "store_console"
+              ],
+              "additionalProperties": false
+            },
+            "store": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9000",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bucket": {
+                  "default": "devstation-telemetry",
+                  "type": "string",
+                  "minLength": 3
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "devstation",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "devstation-local-secret",
+                  "type": "string"
+                },
+                "force_path_style": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "endpoint",
+                "bucket",
+                "region",
+                "access_key_id",
+                "secret_access_key",
+                "force_path_style"
+              ],
+              "additionalProperties": false
+            },
+            "queue": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9324",
+                  "type": "string",
+                  "format": "uri"
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "local",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "local",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "endpoint",
+                "region",
+                "access_key_id",
+                "secret_access_key"
+              ],
+              "additionalProperties": false
+            },
+            "postgres": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "default": "localhost",
+                  "type": "string"
+                },
+                "user": {
+                  "default": "devstation",
+                  "type": "string"
+                },
+                "password": {
+                  "default": "devstation",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "host",
+                "user",
+                "password"
+              ],
+              "additionalProperties": false
+            },
+            "collector": {
+              "type": "object",
+              "properties": {
+                "batch_seconds": {
+                  "default": 10,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "agent_service_patterns": {
+                  "default": [
+                    {
+                      "pattern": "^claude-code",
+                      "tool": "claude-code"
+                    },
+                    {
+                      "pattern": "^codex",
+                      "tool": "codex"
+                    }
+                  ],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pattern": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "claude-code",
+                          "codex"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "tool"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "batch_seconds",
+                "agent_service_patterns"
+              ],
+              "additionalProperties": false
+            },
+            "retention": {
+              "type": "object",
+              "properties": {
+                "agent_days": {
+                  "default": 365,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "index_days": {
+                  "default": 365,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "app_days": {
+                  "default": 14,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tombstone_days": {
+                  "default": 30,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "agent_days",
+                "index_days",
+                "app_days",
+                "tombstone_days"
+              ],
+              "additionalProperties": false
+            },
+            "reaper": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "idle_hours": {
+                  "default": 48,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "quiet_minutes": {
+                  "default": 15,
+                  "type": "number",
+                  "minimum": 0
+                },
+                "orphan_grace_minutes": {
+                  "default": 60,
+                  "type": "number",
+                  "minimum": 0
+                },
+                "interval_minutes": {
+                  "default": 60,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "enabled",
+                "idle_hours",
+                "quiet_minutes",
+                "orphan_grace_minutes",
+                "interval_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "jobs": {
+              "type": "object",
+              "properties": {
+                "indexer_seconds": {
+                  "default": 30,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "health_seconds": {
+                  "default": 30,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "storage_accounting_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reconcile_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "template_check_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "indexer_seconds",
+                "health_seconds",
+                "storage_accounting_minutes",
+                "reconcile_minutes",
+                "template_check_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "worktree_ports": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "default": 41000,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "end": {
+                  "default": 41999,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "block_size": {
+                  "default": 10,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "block_size"
+              ],
+              "additionalProperties": false
+            },
+            "warnings": {
+              "type": "object",
+              "properties": {
+                "bucket_gb": {
+                  "default": 20,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "free_disk_gb": {
+                  "default": 10,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "indexer_lag_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reaper_stale_hours": {
+                  "default": 2,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "silent_service_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "bucket_gb",
+                "free_disk_gb",
+                "indexer_lag_minutes",
+                "reaper_stale_hours",
+                "silent_service_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "mcp": {
+              "type": "object",
+              "properties": {
+                "response_cap_bytes": {
+                  "default": 51200,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "default_window_hours": {
+                  "default": 24,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "max_search_window_days": {
+                  "default": 7,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "response_cap_bytes",
+                "default_window_hours",
+                "max_search_window_days"
+              ],
+              "additionalProperties": false
+            },
+            "notifications": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ports",
+            "store",
+            "queue",
+            "postgres",
+            "collector",
+            "retention",
+            "reaper",
+            "jobs",
+            "worktree_ports",
+            "warnings",
+            "mcp",
+            "notifications"
+          ],
+          "additionalProperties": false
+        },
+        "running": {
+          "type": "object",
+          "properties": {
+            "ports": {
+              "type": "object",
+              "properties": {
+                "otlp_http": {
+                  "default": 4318,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "otlp_grpc": {
+                  "default": 4317,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "daemon": {
+                  "default": 4700,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "postgres": {
+                  "default": 5432,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "store_console": {
+                  "default": 9001,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              },
+              "required": [
+                "otlp_http",
+                "otlp_grpc",
+                "daemon",
+                "postgres",
+                "store_console"
+              ],
+              "additionalProperties": false
+            },
+            "store": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9000",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bucket": {
+                  "default": "devstation-telemetry",
+                  "type": "string",
+                  "minLength": 3
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "devstation",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "devstation-local-secret",
+                  "type": "string"
+                },
+                "force_path_style": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "endpoint",
+                "bucket",
+                "region",
+                "access_key_id",
+                "secret_access_key",
+                "force_path_style"
+              ],
+              "additionalProperties": false
+            },
+            "queue": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9324",
+                  "type": "string",
+                  "format": "uri"
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "local",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "local",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "endpoint",
+                "region",
+                "access_key_id",
+                "secret_access_key"
+              ],
+              "additionalProperties": false
+            },
+            "postgres": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "default": "localhost",
+                  "type": "string"
+                },
+                "user": {
+                  "default": "devstation",
+                  "type": "string"
+                },
+                "password": {
+                  "default": "devstation",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "host",
+                "user",
+                "password"
+              ],
+              "additionalProperties": false
+            },
+            "collector": {
+              "type": "object",
+              "properties": {
+                "batch_seconds": {
+                  "default": 10,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "agent_service_patterns": {
+                  "default": [
+                    {
+                      "pattern": "^claude-code",
+                      "tool": "claude-code"
+                    },
+                    {
+                      "pattern": "^codex",
+                      "tool": "codex"
+                    }
+                  ],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pattern": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "claude-code",
+                          "codex"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "tool"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "batch_seconds",
+                "agent_service_patterns"
+              ],
+              "additionalProperties": false
+            },
+            "retention": {
+              "type": "object",
+              "properties": {
+                "agent_days": {
+                  "default": 365,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "index_days": {
+                  "default": 365,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "app_days": {
+                  "default": 14,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tombstone_days": {
+                  "default": 30,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "agent_days",
+                "index_days",
+                "app_days",
+                "tombstone_days"
+              ],
+              "additionalProperties": false
+            },
+            "reaper": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "idle_hours": {
+                  "default": 48,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "quiet_minutes": {
+                  "default": 15,
+                  "type": "number",
+                  "minimum": 0
+                },
+                "orphan_grace_minutes": {
+                  "default": 60,
+                  "type": "number",
+                  "minimum": 0
+                },
+                "interval_minutes": {
+                  "default": 60,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "enabled",
+                "idle_hours",
+                "quiet_minutes",
+                "orphan_grace_minutes",
+                "interval_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "jobs": {
+              "type": "object",
+              "properties": {
+                "indexer_seconds": {
+                  "default": 30,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "health_seconds": {
+                  "default": 30,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "storage_accounting_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reconcile_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "template_check_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "indexer_seconds",
+                "health_seconds",
+                "storage_accounting_minutes",
+                "reconcile_minutes",
+                "template_check_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "worktree_ports": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "default": 41000,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "end": {
+                  "default": 41999,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "block_size": {
+                  "default": 10,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "block_size"
+              ],
+              "additionalProperties": false
+            },
+            "warnings": {
+              "type": "object",
+              "properties": {
+                "bucket_gb": {
+                  "default": 20,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "free_disk_gb": {
+                  "default": 10,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "indexer_lag_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reaper_stale_hours": {
+                  "default": 2,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "silent_service_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "bucket_gb",
+                "free_disk_gb",
+                "indexer_lag_minutes",
+                "reaper_stale_hours",
+                "silent_service_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "mcp": {
+              "type": "object",
+              "properties": {
+                "response_cap_bytes": {
+                  "default": 51200,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "default_window_hours": {
+                  "default": 24,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "max_search_window_days": {
+                  "default": 7,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "response_cap_bytes",
+                "default_window_hours",
+                "max_search_window_days"
+              ],
+              "additionalProperties": false
+            },
+            "notifications": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ports",
+            "store",
+            "queue",
+            "postgres",
+            "collector",
+            "retention",
+            "reaper",
+            "jobs",
+            "worktree_ports",
+            "warnings",
+            "mcp",
+            "notifications"
+          ],
+          "additionalProperties": false
+        },
+        "defaults": {
+          "type": "object",
+          "properties": {
+            "ports": {
+              "type": "object",
+              "properties": {
+                "otlp_http": {
+                  "default": 4318,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "otlp_grpc": {
+                  "default": 4317,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "daemon": {
+                  "default": 4700,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "postgres": {
+                  "default": 5432,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "store_console": {
+                  "default": 9001,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              },
+              "required": [
+                "otlp_http",
+                "otlp_grpc",
+                "daemon",
+                "postgres",
+                "store_console"
+              ],
+              "additionalProperties": false
+            },
+            "store": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9000",
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bucket": {
+                  "default": "devstation-telemetry",
+                  "type": "string",
+                  "minLength": 3
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "devstation",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "devstation-local-secret",
+                  "type": "string"
+                },
+                "force_path_style": {
+                  "default": true,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "endpoint",
+                "bucket",
+                "region",
+                "access_key_id",
+                "secret_access_key",
+                "force_path_style"
+              ],
+              "additionalProperties": false
+            },
+            "queue": {
+              "type": "object",
+              "properties": {
+                "endpoint": {
+                  "default": "http://localhost:9324",
+                  "type": "string",
+                  "format": "uri"
+                },
+                "region": {
+                  "default": "us-east-1",
+                  "type": "string"
+                },
+                "access_key_id": {
+                  "default": "local",
+                  "type": "string"
+                },
+                "secret_access_key": {
+                  "default": "local",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "endpoint",
+                "region",
+                "access_key_id",
+                "secret_access_key"
+              ],
+              "additionalProperties": false
+            },
+            "postgres": {
+              "type": "object",
+              "properties": {
+                "host": {
+                  "default": "localhost",
+                  "type": "string"
+                },
+                "user": {
+                  "default": "devstation",
+                  "type": "string"
+                },
+                "password": {
+                  "default": "devstation",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "host",
+                "user",
+                "password"
+              ],
+              "additionalProperties": false
+            },
+            "collector": {
+              "type": "object",
+              "properties": {
+                "batch_seconds": {
+                  "default": 10,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "agent_service_patterns": {
+                  "default": [
+                    {
+                      "pattern": "^claude-code",
+                      "tool": "claude-code"
+                    },
+                    {
+                      "pattern": "^codex",
+                      "tool": "codex"
+                    }
+                  ],
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "pattern": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "claude-code",
+                          "codex"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "pattern",
+                      "tool"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "batch_seconds",
+                "agent_service_patterns"
+              ],
+              "additionalProperties": false
+            },
+            "retention": {
+              "type": "object",
+              "properties": {
+                "agent_days": {
+                  "default": 365,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "index_days": {
+                  "default": 365,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "app_days": {
+                  "default": 14,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "tombstone_days": {
+                  "default": 30,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "agent_days",
+                "index_days",
+                "app_days",
+                "tombstone_days"
+              ],
+              "additionalProperties": false
+            },
+            "reaper": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "idle_hours": {
+                  "default": 48,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "quiet_minutes": {
+                  "default": 15,
+                  "type": "number",
+                  "minimum": 0
+                },
+                "orphan_grace_minutes": {
+                  "default": 60,
+                  "type": "number",
+                  "minimum": 0
+                },
+                "interval_minutes": {
+                  "default": 60,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "enabled",
+                "idle_hours",
+                "quiet_minutes",
+                "orphan_grace_minutes",
+                "interval_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "jobs": {
+              "type": "object",
+              "properties": {
+                "indexer_seconds": {
+                  "default": 30,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "health_seconds": {
+                  "default": 30,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "storage_accounting_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reconcile_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "template_check_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "indexer_seconds",
+                "health_seconds",
+                "storage_accounting_minutes",
+                "reconcile_minutes",
+                "template_check_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "worktree_ports": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "default": 41000,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "end": {
+                  "default": 41999,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                },
+                "block_size": {
+                  "default": 10,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "block_size"
+              ],
+              "additionalProperties": false
+            },
+            "warnings": {
+              "type": "object",
+              "properties": {
+                "bucket_gb": {
+                  "default": 20,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "free_disk_gb": {
+                  "default": 10,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "indexer_lag_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "reaper_stale_hours": {
+                  "default": 2,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "silent_service_minutes": {
+                  "default": 5,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "bucket_gb",
+                "free_disk_gb",
+                "indexer_lag_minutes",
+                "reaper_stale_hours",
+                "silent_service_minutes"
+              ],
+              "additionalProperties": false
+            },
+            "mcp": {
+              "type": "object",
+              "properties": {
+                "response_cap_bytes": {
+                  "default": 51200,
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "default_window_hours": {
+                  "default": 24,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "max_search_window_days": {
+                  "default": 7,
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              },
+              "required": [
+                "response_cap_bytes",
+                "default_window_hours",
+                "max_search_window_days"
+              ],
+              "additionalProperties": false
+            },
+            "notifications": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "default": false,
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "enabled"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "ports",
+            "store",
+            "queue",
+            "postgres",
+            "collector",
+            "retention",
+            "reaper",
+            "jobs",
+            "worktree_ports",
+            "warnings",
+            "mcp",
+            "notifications"
+          ],
+          "additionalProperties": false
+        },
+        "overrides": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "restart_pending": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "enum": [
+                  "retention.agent_days",
+                  "retention.index_days",
+                  "retention.app_days",
+                  "retention.tombstone_days",
+                  "warnings.bucket_gb",
+                  "warnings.free_disk_gb",
+                  "warnings.indexer_lag_minutes",
+                  "warnings.reaper_stale_hours",
+                  "warnings.silent_service_minutes",
+                  "mcp.response_cap_bytes",
+                  "mcp.max_search_window_days",
+                  "notifications.enabled",
+                  "ports.daemon",
+                  "ports.otlp_http",
+                  "ports.otlp_grpc",
+                  "ports.postgres",
+                  "ports.store_console",
+                  "store.endpoint",
+                  "queue.endpoint"
+                ]
+              },
+              "from": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              "apply": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "restart"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "from",
+              "to",
+              "apply"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "supervised": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "file",
+        "saved",
+        "running",
+        "defaults",
+        "overrides",
+        "restart_pending",
+        "supervised"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "configPreview": {
+    "method": "POST",
+    "path": "/api/config/preview",
+    "module": "daemon",
+    "mutates": false,
+    "guarded": true,
+    "request": {
+      "title": "configPreview request",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "set": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": [
+              "retention.agent_days",
+              "retention.index_days",
+              "retention.app_days",
+              "retention.tombstone_days",
+              "warnings.bucket_gb",
+              "warnings.free_disk_gb",
+              "warnings.indexer_lag_minutes",
+              "warnings.reaper_stale_hours",
+              "warnings.silent_service_minutes",
+              "mcp.response_cap_bytes",
+              "mcp.max_search_window_days",
+              "notifications.enabled",
+              "ports.daemon",
+              "ports.otlp_http",
+              "ports.otlp_grpc",
+              "ports.postgres",
+              "ports.store_console",
+              "store.endpoint",
+              "queue.endpoint"
+            ]
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "boolean",
+              "string",
+              "null"
+            ]
+          }
+        },
+        "confirm_retention_decrease": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "set"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "title": "configPreview response",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "enum": [
+                  "retention.agent_days",
+                  "retention.index_days",
+                  "retention.app_days",
+                  "retention.tombstone_days",
+                  "warnings.bucket_gb",
+                  "warnings.free_disk_gb",
+                  "warnings.indexer_lag_minutes",
+                  "warnings.reaper_stale_hours",
+                  "warnings.silent_service_minutes",
+                  "mcp.response_cap_bytes",
+                  "mcp.max_search_window_days",
+                  "notifications.enabled",
+                  "ports.daemon",
+                  "ports.otlp_http",
+                  "ports.otlp_grpc",
+                  "ports.postgres",
+                  "ports.store_console",
+                  "store.endpoint",
+                  "queue.endpoint"
+                ]
+              },
+              "from": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              "apply": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "restart"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "from",
+              "to",
+              "apply"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "needs_confirmation": {
+          "type": "boolean"
+        },
+        "retention": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "listed_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                },
+                "rules": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "enum": [
+                          "retention.agent_days",
+                          "retention.index_days",
+                          "retention.app_days",
+                          "retention.tombstone_days",
+                          "warnings.bucket_gb",
+                          "warnings.free_disk_gb",
+                          "warnings.indexer_lag_minutes",
+                          "warnings.reaper_stale_hours",
+                          "warnings.silent_service_minutes",
+                          "mcp.response_cap_bytes",
+                          "mcp.max_search_window_days",
+                          "notifications.enabled",
+                          "ports.daemon",
+                          "ports.otlp_http",
+                          "ports.otlp_grpc",
+                          "ports.postgres",
+                          "ports.store_console",
+                          "store.endpoint",
+                          "queue.endpoint"
+                        ]
+                      },
+                      "prefix": {
+                        "type": "string"
+                      },
+                      "from_days": {
+                        "type": "number"
+                      },
+                      "to_days": {
+                        "type": "number"
+                      },
+                      "objects": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "prefix",
+                      "from_days",
+                      "to_days",
+                      "objects",
+                      "bytes"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "areas": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "area": {
+                        "type": "string"
+                      },
+                      "objects": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "bytes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "area",
+                      "objects",
+                      "bytes"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "total": {
+                  "type": "object",
+                  "properties": {
+                    "objects": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "objects",
+                    "bytes"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "listed_at",
+                "rules",
+                "areas",
+                "total"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "changes",
+        "needs_confirmation",
+        "retention"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "configPatch": {
+    "method": "PATCH",
+    "path": "/api/config",
+    "module": "daemon",
+    "mutates": true,
+    "guarded": true,
+    "request": {
+      "title": "configPatch request",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "set": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "enum": [
+              "retention.agent_days",
+              "retention.index_days",
+              "retention.app_days",
+              "retention.tombstone_days",
+              "warnings.bucket_gb",
+              "warnings.free_disk_gb",
+              "warnings.indexer_lag_minutes",
+              "warnings.reaper_stale_hours",
+              "warnings.silent_service_minutes",
+              "mcp.response_cap_bytes",
+              "mcp.max_search_window_days",
+              "notifications.enabled",
+              "ports.daemon",
+              "ports.otlp_http",
+              "ports.otlp_grpc",
+              "ports.postgres",
+              "ports.store_console",
+              "store.endpoint",
+              "queue.endpoint"
+            ]
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "boolean",
+              "string",
+              "null"
+            ]
+          }
+        },
+        "confirm_retention_decrease": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "set"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "title": "configPatch response",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "enum": [
+                  "retention.agent_days",
+                  "retention.index_days",
+                  "retention.app_days",
+                  "retention.tombstone_days",
+                  "warnings.bucket_gb",
+                  "warnings.free_disk_gb",
+                  "warnings.indexer_lag_minutes",
+                  "warnings.reaper_stale_hours",
+                  "warnings.silent_service_minutes",
+                  "mcp.response_cap_bytes",
+                  "mcp.max_search_window_days",
+                  "notifications.enabled",
+                  "ports.daemon",
+                  "ports.otlp_http",
+                  "ports.otlp_grpc",
+                  "ports.postgres",
+                  "ports.store_console",
+                  "store.endpoint",
+                  "queue.endpoint"
+                ]
+              },
+              "from": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              "to": {
+                "type": [
+                  "number",
+                  "boolean",
+                  "string",
+                  "null"
+                ]
+              },
+              "apply": {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "restart"
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "from",
+              "to",
+              "apply"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "restart_required": {
+          "type": "boolean"
+        },
+        "lifecycle": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "applied": {
+                  "type": "boolean"
+                },
+                "read_back": {
+                  "type": "boolean"
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "applied",
+                "read_back",
+                "error"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "view": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "saved": {
+              "type": "object",
+              "properties": {
+                "ports": {
+                  "type": "object",
+                  "properties": {
+                    "otlp_http": {
+                      "default": 4318,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "otlp_grpc": {
+                      "default": 4317,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "daemon": {
+                      "default": 4700,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "postgres": {
+                      "default": 5432,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "store_console": {
+                      "default": 9001,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "otlp_http",
+                    "otlp_grpc",
+                    "daemon",
+                    "postgres",
+                    "store_console"
+                  ],
+                  "additionalProperties": false
+                },
+                "store": {
+                  "type": "object",
+                  "properties": {
+                    "endpoint": {
+                      "default": "http://localhost:9000",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bucket": {
+                      "default": "devstation-telemetry",
+                      "type": "string",
+                      "minLength": 3
+                    },
+                    "region": {
+                      "default": "us-east-1",
+                      "type": "string"
+                    },
+                    "access_key_id": {
+                      "default": "devstation",
+                      "type": "string"
+                    },
+                    "secret_access_key": {
+                      "default": "devstation-local-secret",
+                      "type": "string"
+                    },
+                    "force_path_style": {
+                      "default": true,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "bucket",
+                    "region",
+                    "access_key_id",
+                    "secret_access_key",
+                    "force_path_style"
+                  ],
+                  "additionalProperties": false
+                },
+                "queue": {
+                  "type": "object",
+                  "properties": {
+                    "endpoint": {
+                      "default": "http://localhost:9324",
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "region": {
+                      "default": "us-east-1",
+                      "type": "string"
+                    },
+                    "access_key_id": {
+                      "default": "local",
+                      "type": "string"
+                    },
+                    "secret_access_key": {
+                      "default": "local",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "region",
+                    "access_key_id",
+                    "secret_access_key"
+                  ],
+                  "additionalProperties": false
+                },
+                "postgres": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "default": "localhost",
+                      "type": "string"
+                    },
+                    "user": {
+                      "default": "devstation",
+                      "type": "string"
+                    },
+                    "password": {
+                      "default": "devstation",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "user",
+                    "password"
+                  ],
+                  "additionalProperties": false
+                },
+                "collector": {
+                  "type": "object",
+                  "properties": {
+                    "batch_seconds": {
+                      "default": 10,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "agent_service_patterns": {
+                      "default": [
+                        {
+                          "pattern": "^claude-code",
+                          "tool": "claude-code"
+                        },
+                        {
+                          "pattern": "^codex",
+                          "tool": "codex"
+                        }
+                      ],
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pattern": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "tool": {
+                            "type": "string",
+                            "enum": [
+                              "claude-code",
+                              "codex"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "pattern",
+                          "tool"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "batch_seconds",
+                    "agent_service_patterns"
+                  ],
+                  "additionalProperties": false
+                },
+                "retention": {
+                  "type": "object",
+                  "properties": {
+                    "agent_days": {
+                      "default": 365,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "index_days": {
+                      "default": 365,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "app_days": {
+                      "default": 14,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tombstone_days": {
+                      "default": 30,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "agent_days",
+                    "index_days",
+                    "app_days",
+                    "tombstone_days"
+                  ],
+                  "additionalProperties": false
+                },
+                "reaper": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "idle_hours": {
+                      "default": 48,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "quiet_minutes": {
+                      "default": 15,
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "orphan_grace_minutes": {
+                      "default": 60,
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "interval_minutes": {
+                      "default": 60,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "idle_hours",
+                    "quiet_minutes",
+                    "orphan_grace_minutes",
+                    "interval_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "jobs": {
+                  "type": "object",
+                  "properties": {
+                    "indexer_seconds": {
+                      "default": 30,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "health_seconds": {
+                      "default": 30,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "storage_accounting_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "reconcile_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "template_check_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "indexer_seconds",
+                    "health_seconds",
+                    "storage_accounting_minutes",
+                    "reconcile_minutes",
+                    "template_check_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "worktree_ports": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "default": 41000,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "end": {
+                      "default": 41999,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "block_size": {
+                      "default": 10,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "block_size"
+                  ],
+                  "additionalProperties": false
+                },
+                "warnings": {
+                  "type": "object",
+                  "properties": {
+                    "bucket_gb": {
+                      "default": 20,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "free_disk_gb": {
+                      "default": 10,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "indexer_lag_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "reaper_stale_hours": {
+                      "default": 2,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "silent_service_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "bucket_gb",
+                    "free_disk_gb",
+                    "indexer_lag_minutes",
+                    "reaper_stale_hours",
+                    "silent_service_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "mcp": {
+                  "type": "object",
+                  "properties": {
+                    "response_cap_bytes": {
+                      "default": 51200,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "default_window_hours": {
+                      "default": 24,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "max_search_window_days": {
+                      "default": 7,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "response_cap_bytes",
+                    "default_window_hours",
+                    "max_search_window_days"
+                  ],
+                  "additionalProperties": false
+                },
+                "notifications": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "ports",
+                "store",
+                "queue",
+                "postgres",
+                "collector",
+                "retention",
+                "reaper",
+                "jobs",
+                "worktree_ports",
+                "warnings",
+                "mcp",
+                "notifications"
+              ],
+              "additionalProperties": false
+            },
+            "running": {
+              "type": "object",
+              "properties": {
+                "ports": {
+                  "type": "object",
+                  "properties": {
+                    "otlp_http": {
+                      "default": 4318,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "otlp_grpc": {
+                      "default": 4317,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "daemon": {
+                      "default": 4700,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "postgres": {
+                      "default": 5432,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "store_console": {
+                      "default": 9001,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "otlp_http",
+                    "otlp_grpc",
+                    "daemon",
+                    "postgres",
+                    "store_console"
+                  ],
+                  "additionalProperties": false
+                },
+                "store": {
+                  "type": "object",
+                  "properties": {
+                    "endpoint": {
+                      "default": "http://localhost:9000",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bucket": {
+                      "default": "devstation-telemetry",
+                      "type": "string",
+                      "minLength": 3
+                    },
+                    "region": {
+                      "default": "us-east-1",
+                      "type": "string"
+                    },
+                    "access_key_id": {
+                      "default": "devstation",
+                      "type": "string"
+                    },
+                    "secret_access_key": {
+                      "default": "devstation-local-secret",
+                      "type": "string"
+                    },
+                    "force_path_style": {
+                      "default": true,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "bucket",
+                    "region",
+                    "access_key_id",
+                    "secret_access_key",
+                    "force_path_style"
+                  ],
+                  "additionalProperties": false
+                },
+                "queue": {
+                  "type": "object",
+                  "properties": {
+                    "endpoint": {
+                      "default": "http://localhost:9324",
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "region": {
+                      "default": "us-east-1",
+                      "type": "string"
+                    },
+                    "access_key_id": {
+                      "default": "local",
+                      "type": "string"
+                    },
+                    "secret_access_key": {
+                      "default": "local",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "region",
+                    "access_key_id",
+                    "secret_access_key"
+                  ],
+                  "additionalProperties": false
+                },
+                "postgres": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "default": "localhost",
+                      "type": "string"
+                    },
+                    "user": {
+                      "default": "devstation",
+                      "type": "string"
+                    },
+                    "password": {
+                      "default": "devstation",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "user",
+                    "password"
+                  ],
+                  "additionalProperties": false
+                },
+                "collector": {
+                  "type": "object",
+                  "properties": {
+                    "batch_seconds": {
+                      "default": 10,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "agent_service_patterns": {
+                      "default": [
+                        {
+                          "pattern": "^claude-code",
+                          "tool": "claude-code"
+                        },
+                        {
+                          "pattern": "^codex",
+                          "tool": "codex"
+                        }
+                      ],
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pattern": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "tool": {
+                            "type": "string",
+                            "enum": [
+                              "claude-code",
+                              "codex"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "pattern",
+                          "tool"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "batch_seconds",
+                    "agent_service_patterns"
+                  ],
+                  "additionalProperties": false
+                },
+                "retention": {
+                  "type": "object",
+                  "properties": {
+                    "agent_days": {
+                      "default": 365,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "index_days": {
+                      "default": 365,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "app_days": {
+                      "default": 14,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tombstone_days": {
+                      "default": 30,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "agent_days",
+                    "index_days",
+                    "app_days",
+                    "tombstone_days"
+                  ],
+                  "additionalProperties": false
+                },
+                "reaper": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "idle_hours": {
+                      "default": 48,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "quiet_minutes": {
+                      "default": 15,
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "orphan_grace_minutes": {
+                      "default": 60,
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "interval_minutes": {
+                      "default": 60,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "idle_hours",
+                    "quiet_minutes",
+                    "orphan_grace_minutes",
+                    "interval_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "jobs": {
+                  "type": "object",
+                  "properties": {
+                    "indexer_seconds": {
+                      "default": 30,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "health_seconds": {
+                      "default": 30,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "storage_accounting_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "reconcile_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "template_check_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "indexer_seconds",
+                    "health_seconds",
+                    "storage_accounting_minutes",
+                    "reconcile_minutes",
+                    "template_check_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "worktree_ports": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "default": 41000,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "end": {
+                      "default": 41999,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "block_size": {
+                      "default": 10,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "block_size"
+                  ],
+                  "additionalProperties": false
+                },
+                "warnings": {
+                  "type": "object",
+                  "properties": {
+                    "bucket_gb": {
+                      "default": 20,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "free_disk_gb": {
+                      "default": 10,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "indexer_lag_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "reaper_stale_hours": {
+                      "default": 2,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "silent_service_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "bucket_gb",
+                    "free_disk_gb",
+                    "indexer_lag_minutes",
+                    "reaper_stale_hours",
+                    "silent_service_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "mcp": {
+                  "type": "object",
+                  "properties": {
+                    "response_cap_bytes": {
+                      "default": 51200,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "default_window_hours": {
+                      "default": 24,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "max_search_window_days": {
+                      "default": 7,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "response_cap_bytes",
+                    "default_window_hours",
+                    "max_search_window_days"
+                  ],
+                  "additionalProperties": false
+                },
+                "notifications": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "ports",
+                "store",
+                "queue",
+                "postgres",
+                "collector",
+                "retention",
+                "reaper",
+                "jobs",
+                "worktree_ports",
+                "warnings",
+                "mcp",
+                "notifications"
+              ],
+              "additionalProperties": false
+            },
+            "defaults": {
+              "type": "object",
+              "properties": {
+                "ports": {
+                  "type": "object",
+                  "properties": {
+                    "otlp_http": {
+                      "default": 4318,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "otlp_grpc": {
+                      "default": 4317,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "daemon": {
+                      "default": 4700,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "postgres": {
+                      "default": 5432,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "store_console": {
+                      "default": 9001,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "otlp_http",
+                    "otlp_grpc",
+                    "daemon",
+                    "postgres",
+                    "store_console"
+                  ],
+                  "additionalProperties": false
+                },
+                "store": {
+                  "type": "object",
+                  "properties": {
+                    "endpoint": {
+                      "default": "http://localhost:9000",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "bucket": {
+                      "default": "devstation-telemetry",
+                      "type": "string",
+                      "minLength": 3
+                    },
+                    "region": {
+                      "default": "us-east-1",
+                      "type": "string"
+                    },
+                    "access_key_id": {
+                      "default": "devstation",
+                      "type": "string"
+                    },
+                    "secret_access_key": {
+                      "default": "devstation-local-secret",
+                      "type": "string"
+                    },
+                    "force_path_style": {
+                      "default": true,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "bucket",
+                    "region",
+                    "access_key_id",
+                    "secret_access_key",
+                    "force_path_style"
+                  ],
+                  "additionalProperties": false
+                },
+                "queue": {
+                  "type": "object",
+                  "properties": {
+                    "endpoint": {
+                      "default": "http://localhost:9324",
+                      "type": "string",
+                      "format": "uri"
+                    },
+                    "region": {
+                      "default": "us-east-1",
+                      "type": "string"
+                    },
+                    "access_key_id": {
+                      "default": "local",
+                      "type": "string"
+                    },
+                    "secret_access_key": {
+                      "default": "local",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "endpoint",
+                    "region",
+                    "access_key_id",
+                    "secret_access_key"
+                  ],
+                  "additionalProperties": false
+                },
+                "postgres": {
+                  "type": "object",
+                  "properties": {
+                    "host": {
+                      "default": "localhost",
+                      "type": "string"
+                    },
+                    "user": {
+                      "default": "devstation",
+                      "type": "string"
+                    },
+                    "password": {
+                      "default": "devstation",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "host",
+                    "user",
+                    "password"
+                  ],
+                  "additionalProperties": false
+                },
+                "collector": {
+                  "type": "object",
+                  "properties": {
+                    "batch_seconds": {
+                      "default": 10,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "agent_service_patterns": {
+                      "default": [
+                        {
+                          "pattern": "^claude-code",
+                          "tool": "claude-code"
+                        },
+                        {
+                          "pattern": "^codex",
+                          "tool": "codex"
+                        }
+                      ],
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "pattern": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "tool": {
+                            "type": "string",
+                            "enum": [
+                              "claude-code",
+                              "codex"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "pattern",
+                          "tool"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "batch_seconds",
+                    "agent_service_patterns"
+                  ],
+                  "additionalProperties": false
+                },
+                "retention": {
+                  "type": "object",
+                  "properties": {
+                    "agent_days": {
+                      "default": 365,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "index_days": {
+                      "default": 365,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "app_days": {
+                      "default": 14,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tombstone_days": {
+                      "default": 30,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "agent_days",
+                    "index_days",
+                    "app_days",
+                    "tombstone_days"
+                  ],
+                  "additionalProperties": false
+                },
+                "reaper": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "idle_hours": {
+                      "default": 48,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "quiet_minutes": {
+                      "default": 15,
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "orphan_grace_minutes": {
+                      "default": 60,
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "interval_minutes": {
+                      "default": 60,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "enabled",
+                    "idle_hours",
+                    "quiet_minutes",
+                    "orphan_grace_minutes",
+                    "interval_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "jobs": {
+                  "type": "object",
+                  "properties": {
+                    "indexer_seconds": {
+                      "default": 30,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "health_seconds": {
+                      "default": 30,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "storage_accounting_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "reconcile_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "template_check_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "indexer_seconds",
+                    "health_seconds",
+                    "storage_accounting_minutes",
+                    "reconcile_minutes",
+                    "template_check_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "worktree_ports": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "default": 41000,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "end": {
+                      "default": 41999,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "block_size": {
+                      "default": 10,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "start",
+                    "end",
+                    "block_size"
+                  ],
+                  "additionalProperties": false
+                },
+                "warnings": {
+                  "type": "object",
+                  "properties": {
+                    "bucket_gb": {
+                      "default": 20,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "free_disk_gb": {
+                      "default": 10,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "indexer_lag_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "reaper_stale_hours": {
+                      "default": 2,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "silent_service_minutes": {
+                      "default": 5,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "bucket_gb",
+                    "free_disk_gb",
+                    "indexer_lag_minutes",
+                    "reaper_stale_hours",
+                    "silent_service_minutes"
+                  ],
+                  "additionalProperties": false
+                },
+                "mcp": {
+                  "type": "object",
+                  "properties": {
+                    "response_cap_bytes": {
+                      "default": 51200,
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "default_window_hours": {
+                      "default": 24,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    "max_search_window_days": {
+                      "default": 7,
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    }
+                  },
+                  "required": [
+                    "response_cap_bytes",
+                    "default_window_hours",
+                    "max_search_window_days"
+                  ],
+                  "additionalProperties": false
+                },
+                "notifications": {
+                  "type": "object",
+                  "properties": {
+                    "enabled": {
+                      "default": false,
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "enabled"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "ports",
+                "store",
+                "queue",
+                "postgres",
+                "collector",
+                "retention",
+                "reaper",
+                "jobs",
+                "worktree_ports",
+                "warnings",
+                "mcp",
+                "notifications"
+              ],
+              "additionalProperties": false
+            },
+            "overrides": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            },
+            "restart_pending": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "enum": [
+                      "retention.agent_days",
+                      "retention.index_days",
+                      "retention.app_days",
+                      "retention.tombstone_days",
+                      "warnings.bucket_gb",
+                      "warnings.free_disk_gb",
+                      "warnings.indexer_lag_minutes",
+                      "warnings.reaper_stale_hours",
+                      "warnings.silent_service_minutes",
+                      "mcp.response_cap_bytes",
+                      "mcp.max_search_window_days",
+                      "notifications.enabled",
+                      "ports.daemon",
+                      "ports.otlp_http",
+                      "ports.otlp_grpc",
+                      "ports.postgres",
+                      "ports.store_console",
+                      "store.endpoint",
+                      "queue.endpoint"
+                    ]
+                  },
+                  "from": {
+                    "type": [
+                      "number",
+                      "boolean",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "to": {
+                    "type": [
+                      "number",
+                      "boolean",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "apply": {
+                    "type": "string",
+                    "enum": [
+                      "live",
+                      "restart"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "from",
+                  "to",
+                  "apply"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "supervised": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "file",
+            "saved",
+            "running",
+            "defaults",
+            "overrides",
+            "restart_pending",
+            "supervised"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "changes",
+        "restart_required",
+        "lifecycle",
+        "view"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "daemonRestart": {
+    "method": "POST",
+    "path": "/api/daemon/restart",
+    "module": "daemon",
+    "mutates": true,
+    "guarded": true,
+    "request": {
+      "title": "daemonRestart request",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "response": {
+      "title": "daemonRestart response",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "restarting": {
+          "type": "boolean"
+        },
+        "supervised": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "restarting",
+        "supervised",
+        "message"
       ],
       "additionalProperties": false
     }

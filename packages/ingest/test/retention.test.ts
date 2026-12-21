@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import { ConfigSchema, defaultConfig, hourPartition, sessionSummaryKey, spendRollupKey, CHECKPOINT_KEY } from "@devstation/contracts";
 import { MemoryStore } from "@devstation/store";
-import { expiredKeys, keyDay, lifecycleMatches, lifecycleRules, sweep } from "../src/retention.ts";
+import { expiredKeys, keyArea, keyDay, lifecycleMatches, lifecycleRules, retentionPreview, sweep } from "../src/retention.ts";
 
 const DAY = 86_400_000;
 
@@ -78,5 +78,69 @@ describe("sweep", () => {
       `app/wt1/api/logs/${hourPartition(now)}/c.json.gz`,
       CHECKPOINT_KEY,
     ]);
+  });
+});
+
+describe("retentionPreview (shortening retention)", () => {
+  const NOW = new Date("2026-12-20T12:00:00Z");
+  const ago = (days: number): string => hourPartition(new Date(NOW.getTime() - days * DAY));
+
+  it("is null unless a bucket retention setting gets shorter", async () => {
+    const store = new MemoryStore("b", () => NOW);
+    expect(await retentionPreview(store, defaultConfig(), ConfigSchema.parse({ retention: { agent_days: 400, tombstone_days: 1 } }), NOW)).toBeNull();
+  });
+
+  it("counts objects and bytes per rule and per area that the shorter rules expire", async () => {
+    const store = new MemoryStore("b", () => NOW);
+    await store.put(`agent/claude-code/logs/${ago(40)}/a.json.gz`, "x".repeat(100));
+    await store.put(`agent/claude-code/traces/${ago(50)}/b.json.gz`, "x".repeat(10));
+    await store.put(`agent/codex/logs/${ago(5)}/c.json.gz`, "x".repeat(1000));
+    await store.put(`app/wt1/api/traces/${ago(10)}/d.json.gz`, "x".repeat(7));
+    await store.put(`index/agent/${ago(40).slice(0, 10)}/claude-code/s1.json`, "x".repeat(3));
+    const next = ConfigSchema.parse({ retention: { agent_days: 30, app_days: 7 } });
+    const p = await retentionPreview(store, defaultConfig(), next, NOW);
+    expect(p).not.toBeNull();
+    expect(p?.rules).toEqual([
+      { path: "retention.agent_days", prefix: "agent/", from_days: 365, to_days: 30, objects: 2, bytes: 110 },
+      { path: "retention.app_days", prefix: "app/", from_days: 14, to_days: 7, objects: 1, bytes: 7 },
+    ]);
+    expect(p?.areas).toEqual([
+      { area: "agent/claude-code/logs", objects: 1, bytes: 100 },
+      { area: "agent/claude-code/traces", objects: 1, bytes: 10 },
+      { area: "app/wt1/api/traces", objects: 1, bytes: 7 },
+    ]);
+    expect(p?.total).toEqual({ objects: 3, bytes: 117 });
+    expect(p?.listed_at).toBe(NOW.toISOString());
+  });
+
+  it("names an area by the key path before its date", () => {
+    expect(keyArea(`agent/codex/logs/${ago(1)}/x.json.gz`)).toBe("agent/codex/logs");
+    expect(keyArea(spendRollupKey(NOW))).toBe("index/spend");
+    expect(keyArea(CHECKPOINT_KEY)).toBe(CHECKPOINT_KEY);
+  });
+
+  it("property: the preview counts exactly what the sweeper then deletes under the new rules", async () => {
+    const prefixes = ["agent/claude-code/logs", "agent/codex/traces", "app/wt1/api/logs", "index/agent"];
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.record({ p: fc.constantFrom(...prefixes), age: fc.integer({ min: 0, max: 400 }), size: fc.integer({ min: 0, max: 50 }) }), { maxLength: 30 }),
+        fc.integer({ min: 1, max: 364 }),
+        fc.integer({ min: 1, max: 364 }),
+        fc.integer({ min: 1, max: 13 }),
+        async (objs, agent, index, app) => {
+          const store = new MemoryStore("b", () => NOW);
+          for (const [i, o] of objs.entries()) await store.put(`${o.p}/${ago(o.age)}/${i}.json.gz`, "x".repeat(o.size));
+          const next = ConfigSchema.parse({ retention: { agent_days: agent, index_days: index, app_days: app } });
+          const p = await retentionPreview(store, defaultConfig(), next, NOW);
+          const before = await store.list("");
+          const deleted = await sweep(store, lifecycleRules(next), NOW);
+          const after = new Set((await store.list("")).map((o) => o.key));
+          const gone = before.filter((o) => !after.has(o.key));
+          expect(p?.total).toEqual({ objects: deleted, bytes: gone.reduce((n, o) => n + o.size, 0) });
+          expect(p?.areas.reduce((n, a) => n + a.objects, 0)).toBe(deleted);
+        },
+      ),
+      { numRuns: 60 },
+    );
   });
 });

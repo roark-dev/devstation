@@ -69,6 +69,6 @@ export function createReadPathModule(deps: ModuleDeps, opts: ReadPathOptions = {
       return { checkpoint_at: cp.updated_at, lag_seconds: Math.max(0, (clock.now().getTime() - Date.parse(cp.updated_at)) / 1000) };
     },
 
-    mcpHandler: () => createMcpHttpHandler(queries, config.mcp.response_cap_bytes, log),
+    mcpHandler: () => createMcpHttpHandler(queries, () => config.mcp.response_cap_bytes, log),
   };
 }

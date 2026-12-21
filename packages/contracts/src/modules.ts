@@ -98,6 +98,11 @@ export interface IngestModule {
   collectorStats(): Promise<CollectorStats | null>;
   /** Fallback sweeper when bucket lifecycle rules do not work on the store; no-op otherwise. */
   sweepRetention(): Promise<{ deleted: number }>;
+  /**
+   * Re-applies the bucket lifecycle rules rendered from the running config (a retention setting
+   * changed live). Never throws: a store that refuses them is reported.
+   */
+  applyRetention(): Promise<{ applied: boolean; read_back: boolean; error: string | null }>;
 }
 
 // ---------------------------------------------------------------- Worktrees track

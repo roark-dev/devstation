@@ -25,6 +25,7 @@ export function stubIngest(): IngestModule {
     renderCompose: () => "# not implemented: ingest.renderCompose\n",
     collectorStats: () => reject("ingest.collectorStats"),
     sweepRetention: () => reject("ingest.sweepRetention"),
+    applyRetention: () => reject("ingest.applyRetention"),
   };
 }
 

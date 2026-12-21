@@ -15,6 +15,7 @@ import {
   TelemetryListOutputSchema,
   TelemetrySearchOutputSchema,
   TokenSpendOutputSchema,
+  type DevstationConfig,
   type TimelineEntry,
 } from "@devstation/contracts";
 import { expectedCounts, fixtureObjects } from "@devstation/contracts/fixtures";
@@ -33,7 +34,7 @@ interface Expected {
 }
 const expected = expectedCounts() as unknown as Expected;
 
-async function setup(capBytes?: number): Promise<{ rp: ReadPath; clock: FixedClock; store: ReturnType<typeof memStore> }> {
+async function setup(capBytes?: number): Promise<{ rp: ReadPath; clock: FixedClock; store: ReturnType<typeof memStore>; config: DevstationConfig }> {
   const clock = new FixedClock(NOW);
   const store = memStore(clock);
   await putAll(store, fixtureObjects({ at: WRITE_AT }));
@@ -42,7 +43,7 @@ async function setup(capBytes?: number): Promise<{ rp: ReadPath; clock: FixedClo
   const config = ConfigSchema.parse(capBytes === undefined ? {} : { mcp: { response_cap_bytes: capBytes } });
   const rp = createReadPathModule(makeDeps(store, clock, config), { indexer: { settleMs: 0 } });
   await rp.indexOnce();
-  return { rp, clock, store };
+  return { rp, clock, store, config };
 }
 
 describe("M4 checks (module API, fixtures in a MemoryStore)", () => {
@@ -209,10 +210,11 @@ describe("MCP server over streamable HTTP (official SDK client)", () => {
   let server: http.Server;
   let client: Client;
   let rp: ReadPath;
+  let config: DevstationConfig;
   const CAP = 6_000;
 
   beforeAll(async () => {
-    ({ rp } = await setup(CAP));
+    ({ rp, config } = await setup(CAP));
     const handler = rp.mcpHandler();
     server = http.createServer((req, res) => {
       if ((req.url ?? "").startsWith(MCP_PATH)) handler(req, res);
@@ -249,6 +251,18 @@ describe("MCP server over streamable HTTP (official SDK client)", () => {
       expect(res.isError ?? false).toBe(false);
       schema.parse(res.structuredContent);
       expect(Buffer.byteLength(JSON.stringify(res))).toBeLessThanOrEqual(CAP);
+    }
+  });
+
+  it("uses a cap changed live on the running config (Settings), without a new handler", async () => {
+    const size = async (): Promise<number> => Buffer.byteLength(JSON.stringify(await client.callTool({ name: "telemetry_list", arguments: { kind: "agent" } })));
+    const full = await size();
+    config.mcp.response_cap_bytes = 2_000;
+    try {
+      expect(await size()).toBeLessThanOrEqual(2_000);
+      expect(await size()).toBeLessThan(full);
+    } finally {
+      config.mcp.response_cap_bytes = CAP;
     }
   });
 

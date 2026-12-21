@@ -4,6 +4,7 @@ export * from "./ids.ts";
 export * from "./manifest.ts";
 export * from "./env-file.ts";
 export * from "./config.ts";
+export * from "./settings.ts";
 export * from "./versions.ts";
 export * from "./registry.ts";
 export * from "./reaper.ts";

@@ -118,8 +118,8 @@ function pipelineWarnings(i: OverviewInputs, unassigned: number): Warning[] {
   const add = (code: string, level: Warning["level"], message: string, link: string | null = UI_PATHS.overview): void => {
     w.push({ code, level, message, link });
   };
-  for (const u of i.unavailable) add(`unavailable:${u.what}`, "error", `${u.what} could not be read: ${u.error}`, UI_PATHS.system);
-  for (const c of i.checks) if (!c.ok) add(`check_failed:${c.name}`, "error", `${c.name} is down: ${c.detail ?? "health check failed"}`, UI_PATHS.system);
+  for (const u of i.unavailable) add(`unavailable:${u.what}`, "error", `${u.what} could not be read: ${u.error}`, UI_PATHS.settings);
+  for (const c of i.checks) if (!c.ok) add(`check_failed:${c.name}`, "error", `${c.name} is down: ${c.detail ?? "health check failed"}`, UI_PATHS.settings);
   if (i.trends.exportFailuresGrew) add("export_failures", "warning", `the collector failed ${i.collector?.export_failures ?? 0} export(s) to the store`);
   if (i.trends.queueGrew) add("queue_growing", "warning", `the collector's sending queue is growing (${i.collector?.queue_depth ?? 0} batches)`);
   if (i.trends.unassignedGrew) add("unassigned_growing", "warning", `app telemetry without a worktree tag is growing (${unassigned} bytes): an app runs outside a registered worktree`);
@@ -127,10 +127,10 @@ function pipelineWarnings(i: OverviewInputs, unassigned: number): Warning[] {
   if (i.indexer.lag_seconds !== null && i.indexer.lag_seconds > lagLimit) {
     add("indexer_lag", "warning", `the indexer checkpoint is ${Math.round(i.indexer.lag_seconds / 60)} minutes old`);
   }
-  if (i.reaper.last_ok === false) add("reaper_failed", "warning", "the last reaper run failed; see the reaper log", UI_PATHS.system);
+  if (i.reaper.last_ok === false) add("reaper_failed", "warning", "the last reaper run failed; see the reaper log", UI_PATHS.settings);
   const staleMs = i.config.warnings.reaper_stale_hours * 3_600_000;
   if (i.reaper.last_run_at !== null && i.now.getTime() - Date.parse(i.reaper.last_run_at) > staleMs) {
-    add("reaper_stale", "warning", `the reaper last ran over ${i.config.warnings.reaper_stale_hours} hours ago`, UI_PATHS.system);
+    add("reaper_stale", "warning", `the reaper last ran over ${i.config.warnings.reaper_stale_hours} hours ago`, UI_PATHS.settings);
   }
   const o = i.orphans;
   const n = o.databases.length + o.build_databases.length + o.port_blocks.length + o.prefixes.length + o.queues.length;

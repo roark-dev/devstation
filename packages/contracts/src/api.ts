@@ -6,11 +6,16 @@
  * - Errors: non-2xx with `ApiErrorSchema`. 400 bad input, 404 unknown id, 409 conflict
  *   (e.g. reap guardrail), 501 not implemented (skeleton stubs), 503 dependency down.
  * - Mutating calls send `x-devstation-actor: cli|ui|desktop|mcp` for the audit log.
+ * - A mutating call with an `Origin` header from another origin than the daemon's own is refused
+ *   (403). `guarded` routes (settings writes, restart) also need a same-origin `Origin` and `Host`
+ *   and the per-daemon token in `x-devstation-token`; the daemon puts the token in the web UI's page
+ *   (`<meta name="devstation-token">`), so other local web pages cannot change settings.
  * - `/api/events` is a server-sent event stream of `ServerEventSchema` objects (`data:` JSON lines).
  * - The web UI is served at `/`; MCP (streamable HTTP) at `/mcp`.
  */
 import { z } from "zod";
 import { ConfigSchema } from "./config.ts";
+import { ConfigPatchRequestSchema, ConfigPatchResponseSchema, ConfigPreviewSchema, ConfigViewSchema, DaemonRestartResponseSchema } from "./settings.ts";
 import {
   TelemetryGetInputSchema,
   TelemetryGetOutputSchema,
@@ -29,7 +34,7 @@ const isoTime = z.iso.datetime({ offset: true });
 
 export const ApiErrorSchema = z.object({
   error: z.object({
-    code: z.enum(["bad_request", "not_found", "conflict", "not_implemented", "unavailable", "internal"]),
+    code: z.enum(["bad_request", "forbidden", "not_found", "conflict", "not_implemented", "unavailable", "internal"]),
     message: z.string(),
     details: z.unknown().optional(),
   }),
@@ -230,7 +235,7 @@ export type ServerEvent = z.infer<typeof ServerEventSchema>;
 const Empty = z.object({}).strict();
 
 export interface RouteDef {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH";
   /** `:name` segments are path parameters. */
   path: string;
   request: z.ZodType | null;
@@ -238,7 +243,14 @@ export interface RouteDef {
   /** Which module implements it; the daemon dispatches on this. */
   module: "daemon" | "ingest" | "worktrees" | "read_path";
   mutates: boolean;
+  /** Web-UI-only write: same-origin `Origin` and `Host` plus the per-daemon token (`TOKEN_HEADER`). */
+  guarded?: boolean;
 }
+
+/** Header carrying the per-daemon token on `guarded` routes. */
+export const TOKEN_HEADER = "x-devstation-token";
+/** `<meta name=…>` in the served web UI page holding that token. */
+export const TOKEN_META = "devstation-token";
 
 export const ROUTES = {
   health: { method: "GET", path: "/api/health", request: null, response: HealthResponseSchema, module: "daemon", mutates: false },
@@ -268,6 +280,10 @@ export const ROUTES = {
   storage: { method: "GET", path: "/api/storage", request: null, response: StoragePanelSchema, module: "read_path", mutates: false },
 
   system: { method: "GET", path: "/api/system", request: null, response: SystemInfoSchema, module: "daemon", mutates: false },
+  configGet: { method: "GET", path: "/api/config", request: null, response: ConfigViewSchema, module: "daemon", mutates: false },
+  configPreview: { method: "POST", path: "/api/config/preview", request: ConfigPatchRequestSchema, response: ConfigPreviewSchema, module: "daemon", mutates: false, guarded: true },
+  configPatch: { method: "PATCH", path: "/api/config", request: ConfigPatchRequestSchema, response: ConfigPatchResponseSchema, module: "daemon", mutates: true, guarded: true },
+  daemonRestart: { method: "POST", path: "/api/daemon/restart", request: Empty, response: DaemonRestartResponseSchema, module: "daemon", mutates: true, guarded: true },
 } as const satisfies Record<string, RouteDef>;
 
 export type RouteName = keyof typeof ROUTES;
@@ -300,6 +316,9 @@ export const UI_PATHS = {
   appLogs: "/app",
   trace: (traceId: string) => `/app/traces/${encodeURIComponent(traceId)}`,
   spend: "/spend",
-  system: "/system",
+  settings: "/settings",
   review: "/review",
 } as const;
+
+/** Old UI paths and where they live now; the daemon redirects them and the UI parses them. */
+export const LEGACY_UI_PATHS: Readonly<Record<string, string>> = { "/system": UI_PATHS.settings };

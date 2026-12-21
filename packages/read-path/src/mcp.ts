@@ -78,8 +78,9 @@ export function buildMcpServer(queries: Queries, cap: number, log: Logger): McpS
  * Node http handler for streamable-HTTP MCP. Stateless: a new McpServer per request. Host and
  * Origin are checked against localhost (DNS-rebinding protection); the daemon binds 127.0.0.1.
  */
-export function createMcpHttpHandler(queries: Queries, cap: number, log: Logger): (req: IncomingMessage, res: ServerResponse) => void {
-  const handler = createMcpHandler(() => buildMcpServer(queries, cap, log));
+export function createMcpHttpHandler(queries: Queries, cap: () => number, log: Logger): (req: IncomingMessage, res: ServerResponse) => void {
+  // `cap` is read per request: the response cap is a live setting.
+  const handler = createMcpHandler(() => buildMcpServer(queries, cap(), log));
   const node = toNodeHandler(handler, {
     onerror: (err) => {
       log.error("mcp transport error", { error: err.message });

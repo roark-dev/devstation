@@ -332,6 +332,16 @@
           "exclusiveMinimum": 0
         }
       }
+    },
+    "notifications": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
     }
   },
   "additionalProperties": false

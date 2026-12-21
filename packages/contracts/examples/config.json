@@ -74,5 +74,8 @@
     "response_cap_bytes": 51200,
     "default_window_hours": 24,
     "max_search_window_days": 7
+  },
+  "notifications": {
+    "enabled": false
   }
 }

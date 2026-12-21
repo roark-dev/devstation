@@ -259,7 +259,7 @@ describe("notifiableWarnings", () => {
     const queue: ServiceCheck = { name: "queue", ok: false, checked_at: NOW.toISOString(), detail };
     const o = OverviewSchema.parse(composeOverview(inputs({ checks: [...okChecks, queue] })));
     expect(o.pipeline.checks.find((c) => c.name === "queue")).toMatchObject({ ok: false, detail });
-    expect(o.pipeline.warnings).toContainEqual({ code: "check_failed:queue", level: "error", message: `queue is down: ${detail}`, link: "/system" });
+    expect(o.pipeline.warnings).toContainEqual({ code: "check_failed:queue", level: "error", message: `queue is down: ${detail}`, link: "/settings" });
     expect(notifiableWarnings(o, new Set()).map((w) => w.code)).toEqual(["check_failed:queue"]);
   });
 

@@ -236,7 +236,7 @@ describe("health", () => {
     expect(checks.find((c) => c.name === "collector")).toMatchObject({ ok: false, checked_at: NOW.toISOString() });
     await m.health();
     expect(h.notes.filter((n) => n.title.includes("ollector"))).toHaveLength(1);
-    expect(h.notes[0]).toMatchObject({ level: "error", link: "/system" });
+    expect(h.notes[0]).toMatchObject({ level: "error", link: "/settings" });
   });
 });
 
@@ -356,6 +356,31 @@ describe("sweepRetention", () => {
     const h = harness({ store: { endpoint: null } });
     await h.store.put(`app/wt1/api/logs/${hourPartition(old)}/a.json.gz`, "x");
     expect(await createIngestModule(h.deps, h.opts).sweepRetention()).toEqual({ deleted: 1 });
+  });
+});
+
+describe("applyRetention (a live settings change)", () => {
+  const DAY = 86_400_000;
+
+  it("re-renders the rules from the running config, puts them on the bucket, and the sweeper uses the new days", async () => {
+    const h = harness();
+    const m = createIngestModule(h.deps, h.opts);
+    await m.up();
+    const key = `agent/codex/logs/${hourPartition(new Date(NOW.getTime() - 20 * DAY))}/a.json.gz`;
+    await h.store.put(key, "x");
+    expect(await m.sweepRetention()).toEqual({ deleted: 0 });
+    // The daemon updates live settings in place on the shared config object.
+    h.deps.config.retention.agent_days = 10;
+    expect(await m.applyRetention()).toEqual({ applied: true, read_back: true, error: null });
+    expect(await h.store.getLifecycle()).toEqual(lifecycleRules(ConfigSchema.parse({ retention: { agent_days: 10 } })));
+    expect(await m.sweepRetention()).toEqual({ deleted: 1 });
+    expect(await h.store.list("agent/")).toEqual([]);
+  });
+
+  it("reports a store that refuses the rules instead of throwing", async () => {
+    const h = harness();
+    h.store.putLifecycle = () => Promise.reject(new Error("store down"));
+    expect(await createIngestModule(h.deps, h.opts).applyRetention()).toEqual({ applied: false, read_back: false, error: "store down" });
   });
 });
 

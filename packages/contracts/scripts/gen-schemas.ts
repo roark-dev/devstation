@@ -48,6 +48,7 @@ export function buildSchemas(): Record<string, unknown> {
         path: r.path,
         module: r.module,
         mutates: r.mutates,
+        guarded: "guarded" in r && r.guarded,
         request: r.request === null ? null : one(r.request, "input", `${name} request`),
         response: one(r.response, "output", `${name} response`),
       },

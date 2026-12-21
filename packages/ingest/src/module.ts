@@ -11,6 +11,7 @@ import {
   ConflictError,
   SIGNALS,
   STATE_FILES,
+  UI_PATHS,
   agentSignalPrefix,
   appSignalPrefix,
   endpointPort,
@@ -122,7 +123,8 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
   const local = usesLocalStore(config);
   const localQueue = usesLocalQueue(config);
   const otlpBase = `http://127.0.0.1:${config.ports.otlp_http}`;
-  const rules = lifecycleRules(config);
+  /** Rendered on every use: retention settings change live (the daemon updates `config` in place). */
+  const rules = (): ReturnType<typeof lifecycleRules> => lifecycleRules(config);
   const expected: string[] = [...(local ? [SERVICES.store] : []), SERVICES.postgres, ...(localQueue ? [SERVICES.queue] : []), SERVICES.collector];
 
   /** Lifecycle rules read back and the store is AWS S3: no sweeper needed. Null until checked. */
@@ -187,25 +189,30 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     }
   }
 
-  async function applyLifecycle(): Promise<boolean> {
+  async function applyLifecycle(): Promise<{ applied: boolean; read_back: boolean; error: string | null }> {
+    let applied = false;
     let readBack = false;
+    let error: string | null = null;
+    const expected = rules();
     try {
-      await deps.store.putLifecycle(rules);
-      readBack = lifecycleMatches(rules, await deps.store.getLifecycle());
+      await deps.store.putLifecycle(expected);
+      applied = true;
+      readBack = lifecycleMatches(expected, await deps.store.getLifecycle());
     } catch (err) {
-      deps.log.warn("lifecycle rules could not be applied", { error: errorMessage(err) });
+      error = errorMessage(err);
+      deps.log.warn("lifecycle rules could not be applied", { error });
     }
     // RustFS (or any S3-compatible store) is not trusted to expire objects until proven, so the
     // sweeper runs alongside it; it only deletes what the rules would delete anyway.
     lifecycleTrusted = readBack && config.store.endpoint === null;
     if (!readBack) deps.log.warn("lifecycle rules did not read back; retention sweeper on");
-    return readBack;
+    return { applied, read_back: readBack, error };
   }
 
   async function lifecycleState(): Promise<{ readBack: boolean; trusted: boolean }> {
     let readBack = false;
     try {
-      readBack = lifecycleMatches(rules, await deps.store.getLifecycle());
+      readBack = lifecycleMatches(rules(), await deps.store.getLifecycle());
     } catch {
       readBack = false;
     }
@@ -280,7 +287,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
           level: "error",
           title: c.name === "collector" ? "Collector is down" : "Telemetry store is down",
           body: `${c.detail ?? ""}. Telemetry sent now is lost once the agents' retry buffers fill. Run \`devstation up\`.`,
-          link: "/system",
+          link: UI_PATHS.settings,
         });
       }
       lastOk.set(c.name, c.ok);
@@ -485,7 +492,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
   async function sweepRetention(): Promise<{ deleted: number }> {
     const trusted = lifecycleTrusted ?? (await lifecycleState()).trusted;
     if (trusted) return { deleted: 0 };
-    const deleted = await sweep(deps.store, rules, deps.clock.now());
+    const deleted = await sweep(deps.store, rules(), deps.clock.now());
     if (deleted > 0) deps.log.info("retention sweep", { deleted });
     return { deleted };
   }
@@ -500,5 +507,6 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     renderCompose: () => renderCompose(config, project),
     collectorStats,
     sweepRetention,
+    applyRetention: applyLifecycle,
   };
 }
