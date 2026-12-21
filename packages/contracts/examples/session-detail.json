@@ -177,7 +177,9 @@
         "reasoning_tokens": 0,
         "tool_tokens": 0,
         "cost_usd": 0.00200119
-      }
+      },
+      "span_totals": null,
+      "effort": null
     }
   },
   "updated_at": "2026-12-18T05:00:00.000Z"

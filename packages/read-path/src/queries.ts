@@ -72,6 +72,7 @@ import {
   mergeInto,
   toInsights,
   toolFailureRate,
+  turnTokens,
 } from "./agg.ts";
 import { decodeCursor, encodeCursor, firstFitting, fitHead, fitPage, fitPrefix, jsonBytes, shrinkStrings, truncate } from "./cap.ts";
 import { decodeObject, strAttr, type DecodedRecord } from "./decode.ts";
@@ -424,6 +425,7 @@ export class Queries {
   private sessionView(s: SessionSummary, detail: SessionDetail): SessionView {
     const agg = lifetimeAgg(detail);
     const keys = [...new Set(detail.entries.map((e) => e.k))].toSorted();
+    const tokens = turnTokens(detail.turns);
     const turns = Object.entries(detail.turns)
       .map(([turn_id, t]) => ({
         turn_id,
@@ -432,7 +434,9 @@ export class Queries {
         prompts: t.prompts,
         tool_calls: t.tool_calls,
         errors: t.errors,
-        totals: t.totals,
+        totals: tokens.get(turn_id)?.totals ?? t.totals,
+        tokens_from: tokens.get(turn_id)?.from ?? ("records" as const),
+        effort: t.effort,
       }))
       .toSorted((a, b) => b.totals.cost_usd - a.totals.cost_usd || b.totals.requests - a.totals.requests || (a.turn_id < b.turn_id ? -1 : 1));
     return {
@@ -764,8 +768,9 @@ export class Queries {
       if (hours.size === 0) continue;
       const sk = `${s.tool}/${s.session_id}`;
       sessions.add(sk);
+      const tokens = turnTokens(detail.turns);
       for (const [turnId, t] of Object.entries(detail.turns)) {
-        if (turnId !== NONE && t.first_at >= w.from && t.first_at <= w.to) turnCosts.push(t.totals.cost_usd);
+        if (turnId !== NONE && t.first_at >= w.from && t.first_at <= w.to) turnCosts.push(tokens.get(turnId)?.totals.cost_usd ?? t.totals.cost_usd);
       }
       for (const [hk, agg] of hours) {
         const key =

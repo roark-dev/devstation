@@ -200,7 +200,15 @@ export const TurnRowSchema = z.object({
   prompts: count,
   tool_calls: count,
   errors: count,
+  /**
+   * `records`: the turn's token rows. `turn_span` (Codex): the turn span's token usage; `requests` then
+   * counts only rows carrying the turn id. The `(none)` row gives up what the turn spans claimed, so the
+   * rows add up to the session totals when spans and rows agree.
+   */
   totals: TokenTotalsSchema,
+  tokens_from: z.enum(["records", "turn_span"]),
+  /** Codex reasoning effort of the turn, when the turn span carries it. */
+  effort: z.string().nullable(),
 });
 export type TurnRow = z.infer<typeof TurnRowSchema>;
 

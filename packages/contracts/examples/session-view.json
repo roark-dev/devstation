@@ -185,7 +185,9 @@
           "reasoning_tokens": 0,
           "tool_tokens": 0,
           "cost_usd": 0.00200119
-        }
+        },
+        "tokens_from": "records",
+        "effort": null
       }
     ]
   },

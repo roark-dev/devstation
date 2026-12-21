@@ -324,12 +324,20 @@ export function aggCostSource(a: SessionAgg, model: string): CostSource {
 // ---------------------------------------------------------------- turns
 
 export function emptyTurn(at: number): TurnStat {
-  return { first_at: at, last_at: at, prompts: 0, tool_calls: 0, errors: 0, totals: zeroTotals() };
+  return { first_at: at, last_at: at, prompts: 0, tool_calls: 0, errors: 0, totals: zeroTotals(), span_totals: null, effort: null };
+}
+
+function minOf(a: string | null, b: string | null): string | null {
+  return a === null ? b : b === null ? a : a < b ? a : b;
+}
+
+function addOpt(a: TokenTotals | null, b: TokenTotals | null): TokenTotals | null {
+  return a === null ? b : b === null ? a : addTotals(a, b);
 }
 
 /** Folds one record into its turn (mutates `turns`). `end` is the record's end time (start + duration). */
 export function foldTurn(turns: Record<string, TurnStat>, f: Facts, row: NormalizedTokenRow | null, at: number, end: number): void {
-  const relevant = row !== null || f.kind === "prompt" || f.kind === "command" || f.kind === "tool_result" || isErrorFact(f);
+  const relevant = row !== null || f.kind === "prompt" || f.kind === "command" || f.kind === "tool_result" || f.kind === "turn_span" || isErrorFact(f);
   if (!relevant) return;
   const id = f.turnId ?? NONE;
   const t = turns[id] ?? emptyTurn(at);
@@ -339,6 +347,10 @@ export function foldTurn(turns: Record<string, TurnStat>, f: Facts, row: Normali
   if (f.kind === "tool_result" && !f.nested) t.tool_calls += 1;
   if (isErrorFact(f)) t.errors += 1;
   if (row !== null) t.totals = addTotals(t.totals, totalsOfRow(row));
+  if (f.kind === "turn_span") {
+    t.span_totals = addOpt(t.span_totals, f.turnTotals ?? zeroTotals());
+    t.effort = minOf(t.effort, f.effort);
+  }
   turns[id] = t;
 }
 
@@ -357,7 +369,7 @@ export function mergeTurns(t: Record<string, TurnStat>, s: Record<string, TurnSt
     const p = t[k];
     t[k] =
       p === undefined
-        ? { ...v, totals: { ...v.totals } }
+        ? { ...v, totals: { ...v.totals }, span_totals: v.span_totals === null ? null : { ...v.span_totals } }
         : {
             first_at: Math.min(p.first_at, v.first_at),
             last_at: Math.max(p.last_at, v.last_at),
@@ -365,8 +377,55 @@ export function mergeTurns(t: Record<string, TurnStat>, s: Record<string, TurnSt
             tool_calls: p.tool_calls + v.tool_calls,
             errors: p.errors + v.errors,
             totals: addTotals(p.totals, v.totals),
+            span_totals: addOpt(p.span_totals, v.span_totals),
+            effort: minOf(p.effort, v.effort),
           };
   }
+}
+
+/** A turn's tokens as shown: the turn span's usage when it has one, else its token rows. */
+export interface TurnTokens {
+  totals: TokenTotals;
+  from: "records" | "turn_span";
+}
+
+function sub0(x: number, y: number): number {
+  return Math.max(0, x - y);
+}
+
+function minus(a: TokenTotals, b: TokenTotals): TokenTotals {
+  return {
+    requests: a.requests,
+    input_tokens: sub0(a.input_tokens, b.input_tokens),
+    output_tokens: sub0(a.output_tokens, b.output_tokens),
+    cache_read_tokens: sub0(a.cache_read_tokens, b.cache_read_tokens),
+    cache_write_tokens: sub0(a.cache_write_tokens, b.cache_write_tokens),
+    reasoning_tokens: sub0(a.reasoning_tokens, b.reasoning_tokens),
+    tool_tokens: sub0(a.tool_tokens, b.tool_tokens),
+    cost_usd: roundCost(Math.max(0, a.cost_usd - b.cost_usd)),
+  };
+}
+
+/**
+ * Per-turn tokens without double counting. A turn with a span (Codex) shows the span's usage; the
+ * rows that usage came from carry no turn id and sit in `(none)`, so `(none)` gives up what the spans
+ * claimed beyond their own rows (field by field, never below 0). Session totals are untouched.
+ */
+export function turnTokens(turns: Record<string, TurnStat>): Map<string, TurnTokens> {
+  const out = new Map<string, TurnTokens>();
+  let claimed = zeroTotals();
+  for (const [id, t] of Object.entries(turns)) {
+    if (id === NONE) continue;
+    if (t.span_totals === null) {
+      out.set(id, { totals: t.totals, from: "records" });
+      continue;
+    }
+    out.set(id, { totals: { ...t.span_totals, requests: t.totals.requests }, from: "turn_span" });
+    claimed = addTotals(claimed, minus(t.span_totals, t.totals));
+  }
+  const none = turns[NONE];
+  if (none !== undefined) out.set(NONE, { totals: minus(none.totals, claimed), from: "records" });
+  return out;
 }
 
 // ---------------------------------------------------------------- projection to Insights

@@ -11,7 +11,7 @@
  *   is a total (input + output), kept as reported and never summed into anything else;
  *   no cost attribute, so cost comes from `CODEX_PRICES`.
  */
-import { RESOURCE_ATTRS, type AgentTool, type NormalizedTokenRow, type TimelineEntry } from "@devstation/contracts";
+import { RESOURCE_ATTRS, type AgentTool, type NormalizedTokenRow, type TimelineEntry, type TokenTotals } from "@devstation/contracts";
 import type { DecodedRecord } from "./decode.ts";
 import { roundCost } from "./totals.ts";
 
@@ -98,6 +98,17 @@ const CODEX = {
   /** Calls a code-mode `exec` makes itself carry `exec-…` call ids; model-issued calls carry `call_…`. */
   nestedCallPrefix: "exec-",
   turnIds: ["turn.id", "turn_id"],
+  /** The span of one turn; carries `turn.id`, the turn's token usage and reasoning effort (Codex 0.179). */
+  turnSpan: "session_task.turn",
+  turnUsage: {
+    input: "codex.turn.token_usage.input_tokens",
+    cached: "codex.turn.token_usage.cached_input_tokens",
+    nonCached: "codex.turn.token_usage.non_cached_input_tokens",
+    cacheWrite: "codex.turn.token_usage.cache_write_input_tokens",
+    output: "codex.turn.token_usage.output_tokens",
+    reasoning: "codex.turn.token_usage.reasoning_output_tokens",
+  },
+  effort: "codex.turn.reasoning_effort",
   receiveWait: "codex.response.receive_wait_ms",
   events: {
     user_prompt: "codex.user_prompt",
@@ -363,6 +374,31 @@ export function tokenRow(tool: AgentTool, rec: DecodedRecord, sourceKey: string)
   };
 }
 
+/**
+ * Token usage of a Codex `session_task.turn` span, normalized like a Codex row (input excludes cached
+ * tokens; cost from CODEX_PRICES). `requests` is 0: the span is not a model call. Null without usage.
+ */
+export function codexTurnTotals(rec: DecodedRecord): TokenTotals | null {
+  const u = CODEX.turnUsage;
+  const totalInput = count(rec, u.input);
+  const output = count(rec, u.output);
+  if (totalInput === null && output === null) return null;
+  const cached = count(rec, u.cached) ?? 0;
+  const input = count(rec, u.nonCached) ?? Math.max(0, (totalInput ?? 0) - cached);
+  const cacheWrite = count(rec, u.cacheWrite) ?? 0;
+  const cost = codexCost(str(rec, CODEX.model) ?? "(unknown)", { input, cached, cacheWrite, output: output ?? 0, totalInput: totalInput ?? input + cached });
+  return {
+    requests: 0,
+    input_tokens: input,
+    output_tokens: output ?? 0,
+    cache_read_tokens: cached,
+    cache_write_tokens: cacheWrite,
+    reasoning_tokens: count(rec, u.reasoning) ?? 0,
+    tool_tokens: 0,
+    cost_usd: roundCost(cost ?? 0),
+  };
+}
+
 // ---------------------------------------------------------------- facts for the insights aggregates
 
 /** Finer event kind than `EventInfo.type`, for the aggregates. */
@@ -382,6 +418,7 @@ export type FactKind =
   | "interaction_span"
   | "receive_wait_span"
   | "turn_ttft"
+  | "turn_span"
   | "other";
 
 /** Tool-agnostic facts of one agent record. A field the record does not carry is null. */
@@ -410,6 +447,9 @@ export interface Facts {
   compaction: { trigger: string | null; pre: number; post: number } | null;
   subagent: { type: string; totalTokens: number; toolUses: number } | null;
   receiveWaitMs: number | null;
+  /** Codex turn span: the turn's token usage (requests 0) and reasoning effort. */
+  turnTotals: TokenTotals | null;
+  effort: string | null;
 }
 
 const REJECTED_DECISIONS = new Set(["reject", "rejected", "deny", "denied", "abort"]);
@@ -448,9 +488,12 @@ export function factsOf(tool: AgentTool, rec: DecodedRecord): Facts {
     compaction: null,
     subagent: null,
     receiveWaitMs: null,
+    turnTotals: null,
+    effort: null,
   };
   if (rec.signal === "metrics") return f;
   if (rec.signal === "traces") {
+    if (!claude && rec.name === CODEX.turnSpan) return { ...f, kind: "turn_span", turnTotals: codexTurnTotals(rec), effort: str(rec, CODEX.effort) };
     if (claude && rec.name === CLAUDE.spans.llmRequest) return { ...f, kind: "llm_span", stopReason: str(rec, CLAUDE.stopReason) };
     if (claude && rec.name === CLAUDE.spans.blockedOnUser) return { ...f, kind: "blocked_span" };
     if (claude && rec.name === CLAUDE.spans.interaction) return { ...f, kind: "interaction_span" };

@@ -190,9 +190,9 @@ function insightsPanel(s: SessionView): Html {
     ["Errors by kind", errs.length === 0 ? "none" : errs.map(([k, n]) => `${k} ${n}`).join(", ")],
     ["Compactions", `${i.quality.compactions.count} (${formatCount(i.quality.compactions.pre_tokens)} → ${formatCount(i.quality.compactions.post_tokens)} tokens)`],
   ])}
-    <table class="turns"><thead><tr><th>Turn</th><th>Started</th><th class="num">Duration</th><th class="num">Tool calls</th><th class="num">Errors</th><th class="num">Cost</th></tr></thead><tbody>
-      ${s.turns.top.length === 0 ? empty(6, "No turns.") : null}
-      ${s.turns.top.map((t) => html`<tr data-turn="${t.turn_id}"><td>${t.turn_id}</td><td>${formatTime(t.started_at)}</td><td class="num">${formatDuration(t.duration_ms)}</td><td class="num">${formatCount(t.tool_calls)}</td><td class="num">${formatCount(t.errors)}</td><td class="num">${formatUsd(t.totals.cost_usd)}</td></tr>`)}
+    <table class="turns"><thead><tr><th>Turn</th><th>Started</th><th class="num">Duration</th><th class="num">Tool calls</th><th class="num">Errors</th><th>Effort</th><th class="num">Tokens in / out</th><th class="num">Cost</th></tr></thead><tbody>
+      ${s.turns.top.length === 0 ? empty(8, "No turns.") : null}
+      ${s.turns.top.map((t) => html`<tr data-turn="${t.turn_id}"><td>${t.turn_id}</td><td>${formatTime(t.started_at)}</td><td class="num">${formatDuration(t.duration_ms)}</td><td class="num">${formatCount(t.tool_calls)}</td><td class="num">${formatCount(t.errors)}</td><td>${t.effort ?? ""}</td><td class="num" title="${t.tokens_from === "turn_span" ? "from the turn span" : "from the token records"}">${formatCount(t.totals.input_tokens + t.totals.cache_read_tokens + t.totals.cache_write_tokens)} / ${formatCount(t.totals.output_tokens)}</td><td class="num">${formatUsd(t.totals.cost_usd)}</td></tr>`)}
     </tbody></table>
     <p class="muted">Costliest ${s.turns.top.length} of ${s.turns.count} turns.</p></section>`;
 }

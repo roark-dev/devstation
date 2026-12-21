@@ -168,7 +168,15 @@ export const TurnStatSchema = z.object({
   prompts: count,
   tool_calls: count,
   errors: count,
+  /** Token rows carrying the turn id (the session totals' source). */
   totals: TokenTotalsSchema,
+  /**
+   * Codex: the turn's own token usage from its `session_task.turn` span (`codex.turn.token_usage.*`, cost
+   * computed as for Codex rows, `requests` 0); null without such a span. Never added to session totals.
+   */
+  span_totals: TokenTotalsSchema.nullable(),
+  /** Codex `codex.turn.reasoning_effort` from the turn span. */
+  effort: z.string().nullable(),
 });
 export type TurnStat = z.infer<typeof TurnStatSchema>;
 

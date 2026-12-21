@@ -1687,6 +1687,19 @@
                                   "cost_usd"
                                 ],
                                 "additionalProperties": false
+                              },
+                              "tokens_from": {
+                                "type": "string",
+                                "enum": [
+                                  "records",
+                                  "turn_span"
+                                ]
+                              },
+                              "effort": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
                               }
                             },
                             "required": [
@@ -1696,7 +1709,9 @@
                               "prompts",
                               "tool_calls",
                               "errors",
-                              "totals"
+                              "totals",
+                              "tokens_from",
+                              "effort"
                             ],
                             "additionalProperties": false
                           }

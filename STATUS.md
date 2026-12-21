@@ -402,6 +402,28 @@ top-level transcript under `~/.claude/projects` (not investigated further).
 - A session that changes folder keeps the folder it started in; a session resumed in another folder keeps its first.
 - Sessions without a log stay null; there is no repo fallback from Codex's `git.repository_url`.
 
+## Codex turns, Coding Sessions dashboard, agent storage and purge (2026-12-21, branch `feat/session-location`)
+
+Same branch and same rebuild as "Session location" (the index format is 3 for both; one rebuild covers them).
+
+**1. Codex per-turn stats from the turn span.** Codex 0.179's token events (`codex.sse_event`) carry only
+`conversation.id`; the `session_task.turn` span carries `turn.id`, `model`, `codex.turn.token_usage.{input_tokens,
+cached_input_tokens, non_cached_input_tokens, cache_write_input_tokens, output_tokens, reasoning_output_tokens,
+total_tokens}`, `codex.turn.reasoning_effort` and start/end, but no `conversation.id` (checked read-only on the
+scratch dump: one such span; its tokens equal the sum of that turn's two `sse_event` rows exactly, `input_tokens`
+includes cached). It joins its session through the trace map (a `run_turn`/`codex.sampling` span on the same trace
+names the session). The turn stat gains `span_totals` (the span's usage, normalized like a Codex row: input
+excludes cached, cost from `CODEX_PRICES` as for rows, `requests` 0) and `effort`. Session totals, rollups and
+token_spend still come only from the token rows. Shown per turn (`turnTokens`): a turn with a span shows its
+span usage (`tokens_from: "turn_span"`, `requests` = rows carrying the turn id, 0 for Codex today); `(none)` gives
+up what the spans claimed beyond their own rows (per field, never below 0), so the turn rows add up to the
+session totals. `TurnRow` gains `tokens_from` and `effort`; agent_insights' per-turn cost percentiles use the same
+numbers. Older Codex without the span: unchanged (`(none)`). UI: the session page's turns table gains Effort and
+Tokens in/out. Tests `read-path/test/codex-turns.test.ts`: example (tokens, effort, duration, `(none)` empty,
+totals = token_spend), no-span fallback, fast-check (any turns with/without spans, any pass size: turn rows sum
+to the session totals, cost within 1e-6, session totals = token_spend, insights turn count).
+Not done (owner's choice): no time-bucketing of other events into turns, no prompt linking by trace id.
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):
