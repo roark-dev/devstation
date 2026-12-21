@@ -96,6 +96,103 @@ AWS SDK XML parse error from a `list` while RustFS was restarting; `waitFor` doe
 on re-run), `daemon/test/ui-live.int.test.ts` 1/1, `daemon/test/cli.int.test.ts` + `failure.int.test.ts` 10/10.
 Also fixed a flaky unit assertion (`down` without `-v` matched a random temp dir containing `-v`).
 
+## MCP fixes and insights (2026-12-21, branch `feat/mcp-insights`)
+
+Not live: the running daemon still runs `main`. **Going live needs an index rebuild**: the index format moves from 1 to 2
+(`INDEX_FORMAT_VERSION`). After the new daemon starts it sees the v1 checkpoint, logs once "the index is in an older
+format; run `devstation index rebuild`", and indexes nothing; MCP/API reads of v1 objects fail with that message
+(409). Run `devstation index rebuild` (POST `/api/index/rebuild`) once: it reads every raw object, rewrites the
+summaries, rollups and checkpoint, writes the new details and trace map, and deletes stale `index/agent/` and
+`index/session/` objects. It never touches raw `agent/` or `app/` objects and is safe to repeat; nothing was run live.
+
+Index v2 (contracts `index-objects.ts`; examples `session-summary.json`, `session-detail.json`, `checkpoint.json`;
+schemas `session-detail.schema.json`, `trace-map.schema.json`):
+- `index/session/<tool>/<id>.json` **session detail**: one entry per raw object holding the session's records
+  `{k, t, n, min, max}` (key, trace id or null, record count, event-time range), per-hour mergeable aggregates (tokens
+  by model and by model×worktree, cost source, query sources, prompts/commands, tool calls, errors by kind, retries,
+  max_tokens stops, compactions, subagents, cache writes 5m/1h, cache outcomes and miss causes, ttft/api/turn_ttft
+  histograms, summed api/tool/blocked-on-user/interaction/receive-wait time, per-tool calls/failures/rejections/time),
+  and per-turn stats (Claude `prompt.id`, Codex `turn.id`). Idempotence is per entry (key, trace).
+- `index/agent/<day>/<tool>/<id>.json` **summary**: a projection of the detail (counts, errors by kind, totals,
+  by_model, `entry_count`, `raw_key_count`); `raw_keys` is gone from it.
+- `index/_traces.json` **trace map**: `<tool>/<trace_id>` → session (first session seen in raw-key order wins) or, while
+  unknown, the raw keys holding the trace's records. Records without a session id join the session of their trace,
+  whichever arrives first; entries expire 48 h (of key time) after their hour, deterministically in rebuild and
+  incremental passes. Written only on passes that read objects. Size: about 150 B per trace (82 entries for the
+  fixtures); expect tens to low hundreds of KB on this Mac.
+
+Bugs (tests in `read-path/test/insights.test.ts` unless noted):
+1. **token_spend ignored `to`, widened `from` to midnight.** Fixed: whole UTC days inside the window come from the
+   rollups; the partial days at either end come from the details of the sessions in those days' rollups, hour
+   buckets wholly inside taken as indexed and the cut hours re-folded from raw. `from`/`to` are echoed exactly,
+   inclusive. Tests: a window before the first request is empty; property: totals equal the raw rows for any window
+   and every `group_by`.
+2. **47 KB summary, 95 % raw_keys.** Fixed: `telemetry_get` summary returns `SessionView`: counts, totals, by_model,
+   `insights`, `turns` (count + costliest 10), first 20 raw keys + `raw_keys_total` + `raw_keys_truncated`; full keys
+   via the raw view. Degrades (keys, turns, then lists) to fit the cap. 600-object session < 8 KB (test).
+3. **Codex spans with the session's trace id but no session id were not attached.** Fixed by the trace map (above).
+   Tests: orphans before and after the attributed span, other traces stay out; one object per pass = rebuild;
+   property: any batching = rebuild (details, summaries, rollups, trace map).
+4. **Paging re-read every object per page.** Fixed: position cursor (event time, raw key, record index) over the
+   detail's entries; a page loads only entries whose time range can hold it (gathered 16 → 64 → 300 records while the
+   page has room), plus a 64-object LRU of decoded objects. Exactly-once: property over caps 3–30 KB, timeline and raw.
+   App trace views keep offset cursors.
+5. **error_count missed kinds.** Fixed: `errors` = api_error, api_retries_exhausted, internal_error, tool_failure,
+   tool_rejected (`tool_decision` reject/rejected/deny/denied/abort); `error_count` is their sum (summary, list, view).
+6. **telemetry_search had no cursor.** Added `cursor` (pins the window; position = key + record index) and
+   `next_cursor`, `scan_capped` (stopped at 2,000 objects; the cursor continues the scan), `window_capped`, `from`,
+   `to`. Tests: property paging = one big page; scan cap continuation.
+7. **Silently ignored inputs.** `from` > `to` is rejected (`` `from` is after `to` ``) on list, search, spend,
+   insights; `tool` on kind `app` is rejected; `service` on kind `agent` now filters by `service.name`.
+8. **telemetry_list window vs lifetime.** Items keep lifetime fields and gain `window: {from, to, prompt_count,
+   tool_call_count, error_count, totals}`. Property: window totals equal raw rows in the window, ≤ lifetime, and sum
+   to token_spend.
+9. **list kind=app returned 0.** Not a bug: the `app/e2e-astra/bookbuilder-*` objects (checked live, read-only) are
+   Mastra spans plus "Error in agent stream" logs with no canonical lines (`devstation.unit.*`); app listing is
+   canonical-lines only by DESIGN. Not changed.
+10. **prompt_count included `/compact`; nested Codex tool calls double counted.** Fixed: `user_prompt` with
+    `command_name` counts as `command_count`. Codex `tool_result` with `call_id` starting `exec-` (code-mode nested
+    call, seen in Codex 0.178 and 0.179) is not counted in `tool_call_count`/turn tool calls; per-tool stats keep it.
+    A heuristic: if Codex changes the id scheme, nested calls count twice again.
+
+Insights (session view `insights`, and the new tool `agent_insights`):
+- A cost split main (`repl_main_thread`, no source, Codex) / subagent (`agent:*`) / side (others), top 8 sources,
+  subagents by type. B turns: per-turn tokens/cost/duration/tool calls/errors, costliest 10 in the view, p50/p90/max
+  turn cost in `agent_insights`. Codex token rows carry no turn id, so Codex cost sits in turn `(none)`. C cache: hit
+  rate (read / (input + read + write)), read/write, 5m vs 1h writes, outcomes, miss causes. D latency: ttft, api and
+  Codex turn_ttft p50/p90/p99/mean/max (1.1-ratio histograms, exact n/sum/max), summed time in model / tools / blocked
+  on user / interaction / Codex receive-wait (parallel work overlaps), slowest 8 tools. E quality: errors by kind,
+  tool failure rate, top 10 tools by failures/rejections, retries exhausted (attempts, ms), max_tokens stops,
+  compactions (auto/manual, pre/post tokens, duration).
+- `agent_insights` (MCP tool and POST `/api/telemetry/insights`): `group_by` session | tool | day | worktree (default
+  tool), window (default last 7 days), filters tool/worktree/session, `limit`/`cursor`; `overall` + rows (tokens,
+  cost main/subagent/side, cache hit rate, ttft p50/p90, failure rate, rejections, compactions). Property: overall
+  and rows equal token_spend for the window under every grouping.
+- UI session page: an Insights panel (cost split, cache hit rate, ttft p50/p90, time in model/tools/waiting, tool
+  failure rate, errors by kind, compactions, costliest turns). Test: `ui/test/screens.test.ts`.
+
+Before/after (synthetic, in memory, same script on `main` and this branch; numbers printed by the script):
+- Claude session of 1,500 objects (4,800 records): summary 51,178 → 7,103 bytes; timeline 32 pages read 48,000 raw
+  objects (1.7 s) → 1,500 (0.13 s); raw 57 pages 85,500 → 1,500 objects (3.1 s → 0.16 s). Pages stay ≤ 51,200 bytes.
+- Codex conversation with 2,000 orphan spans: raw view 2 → 2,002 records.
+- Replay of the scratch dump of real records (2,307 objects, in memory, read-only copy): Codex session `01a299da…`
+  timeline 42 → 2,496 records (the ~2,450 orphans of its traces).
+Live MCP cost of paging on RustFS (333 calls, 22.8 min) was not re-measured: the live daemon runs `main`.
+
+Defaults and deviations:
+- 5 MCP tools (DESIGN lists 4): `agent_insights` added rather than overloading token_spend.
+- `mcp.response_cap_bytes` minimum is now 8,192 (was any positive): a compact summary with insights must fit twice
+  (structured + text) in one MCP result. A config below 8 KB now fails validation.
+- Windows are inclusive at both ends; event time is the record time, or the start of its key's hour when absent.
+- A single raw record larger than a page's cap is shrunk, and skipped if it still does not fit (existing behaviour).
+- If raw `agent/` objects expire (retention) before the index, the cut hours of a window and the timeline lose them.
+
+Gates on this branch: `pnpm lint` 0 (one pre-existing oxlint warning in `daemon/test/settings-ui.int.test.ts`),
+`pnpm typecheck` 0, `pnpm test` 0 (42 files, 423 tests; `main` had 41 files, 402 tests), `pnpm schemas --check` 0.
+Int: `read-path/test/m4-real-bucket.int.test.ts` 4/4 (throwaway RustFS; stdio now lists 5 tools, calls
+`agent_insights` and a summary under the cap), `ui/test/ui.int.test.ts` + `daemon/test/settings-ui.int.test.ts`
+16/16, `daemon/test/ui-live.int.test.ts` 1/1 (isolated e2e station).
+
 ## Settings (2026-12-21, branch `feat/settings`)
 
 Not yet live: the running daemon still runs `main` until the lead merges, rebuilds the web UI

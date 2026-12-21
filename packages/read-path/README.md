@@ -14,9 +14,10 @@ Transport) · Daemon, CLI and desktop app → Overview screen (storage panel, wo
   Verified semantics are in `packages/contracts/fixtures/README.md` and the `NormalizedTokenRowSchema` doc comment
   (Codex input includes cached tokens; `tool_token_count` is a total, never summed; Codex has `cache_write_token_count`;
   Claude's `event.name` has no prefix, Codex's does). Codex cost: a price table; unknown model → `cost_source: "unknown"`.
-- Indexer: lists current and previous hour under `agent/`, idempotent per raw key (`raw_keys` in the summary), checkpoint
+- Indexer: lists current and previous hour under `agent/`, idempotent per raw key (the entries of the session detail
+  `index/session/<tool>/<id>.json`; index format 2, see STATUS.md "MCP fixes and insights"), checkpoint
   per `CheckpointSchema`. List from the checkpoint's hour to now, not just the last two hours (DESIGN gap: a daemon down for more than an hour would otherwise miss data). `rebuildIndex()` reproduces the same objects. Raw objects are gzipped OTLP JSON.
-- MCP: four tools from `MCP_TOOLS` (input and output schemas are the contract), streamable HTTP at `/mcp` through
+- MCP: the tools of `MCP_TOOLS` (four from DESIGN plus `agent_insights`) (input and output schemas are the contract), streamable HTTP at `/mcp` through
   `mcpHandler()`, plus stdio. Use the official MCP TypeScript SDK; read its current docs first. Responses ≤ `mcp.response_cap_bytes`.
 - Storage accounting: `StorageSnapshotSchema` under `index/storage/`, panel per `StoragePanelSchema`.
 - All store access through `StoreClient`. Load fixtures with `fixtureObjects()` from `@devstation/contracts/fixtures`
