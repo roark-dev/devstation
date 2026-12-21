@@ -68,6 +68,24 @@ describe("scheduler", () => {
     expect(s.status()[0]).toMatchObject({ last_ok: true, last_error: null, runs: 2 });
   });
 
+  it("logs a useful message, the error name and its cause, never an empty error", async () => {
+    const warn = vi.fn();
+    const s = new Scheduler({ ...quiet, warn });
+    // The live failure: the store was unreachable and the AWS SDK rethrew Node's empty-message AggregateError.
+    const refused = Object.assign(new AggregateError([new Error("connect ECONNREFUSED ::1:9000"), new Error("connect ECONNREFUSED 127.0.0.1:9000")]), { code: "ECONNREFUSED" });
+    s.add("indexer", 1000, () => Promise.reject(refused));
+    s.add("wrapped", 1000, () => Promise.reject(new Error("could not list", { cause: refused })));
+    s.add("nothing", 1000, () => Promise.reject(undefined as unknown as Error));
+    await Promise.all([s.runNow("indexer"), s.runNow("wrapped"), s.runNow("nothing")]);
+    expect(warn).toHaveBeenCalledWith("job indexer failed", {
+      error: "ECONNREFUSED: connect ECONNREFUSED ::1:9000; connect ECONNREFUSED 127.0.0.1:9000",
+      error_name: "AggregateError",
+    });
+    expect(warn).toHaveBeenCalledWith("job wrapped failed", expect.objectContaining({ error: "could not list", error_cause: expect.stringMatching(/^AggregateError: ECONNREFUSED/) as unknown }));
+    expect(warn).toHaveBeenCalledWith("job nothing failed", { error: "non-Error rejection: undefined", error_name: "undefined" });
+    for (const st of s.status()) expect(st.last_error).not.toBe("");
+  });
+
   it("logs a NotImplemented stub failure once, not every tick", async () => {
     const warn = vi.fn();
     const s = new Scheduler({ ...quiet, warn });

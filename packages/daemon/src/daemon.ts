@@ -7,6 +7,8 @@ import type http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import {
+  errorFields,
+  errorMessage,
   UNASSIGNED_WORKTREE,
   type DevstationConfig,
   type Logger,
@@ -114,9 +116,6 @@ export function portFree(port: number, host = "127.0.0.1"): Promise<boolean> {
 const sec = (n: number): number => n * 1000;
 const min = (n: number): number => n * 60_000;
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 const EMPTY_STORAGE: StoragePanel = {
   taken_at: null,
@@ -181,7 +180,7 @@ class Station {
       try {
         return await p();
       } catch (err) {
-        unavailable.push({ what, error: errText(err) });
+        unavailable.push({ what, error: errorMessage(err) });
         return fallback;
       }
     };
@@ -346,7 +345,7 @@ export async function startDaemon(opts: StartOptions): Promise<RunningDaemon> {
     // Jobs start once the stack is up (or failed to come up), so the first health check is meaningful.
     void stackUp()
       .catch((err: unknown) => {
-        log.error("stack did not come up", { error: errText(err) });
+        log.error("stack did not come up", { ...errorFields(err) });
       })
       .finally(() => {
         if (opts.jobs ?? true) scheduler.start();

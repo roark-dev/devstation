@@ -14,3 +14,4 @@ export * from "./mcp.ts";
 export * from "./api.ts";
 export * from "./store.ts";
 export * from "./modules.ts";
+export * from "./errors.ts";

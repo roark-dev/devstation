@@ -14,6 +14,7 @@ import {
   agentSignalPrefix,
   appSignalPrefix,
   endpointPort,
+  errorMessage,
   hourPrefix,
   type CollectorStats,
   type DevstationConfig,
@@ -54,9 +55,6 @@ export const PROBE = { service: "devstation-doctor", worktree: "_doctor" } as co
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-function errText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 async function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -149,7 +147,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
       await deps.store.putLifecycle(rules);
       readBack = lifecycleMatches(rules, await deps.store.getLifecycle());
     } catch (err) {
-      deps.log.warn("lifecycle rules could not be applied", { error: errText(err) });
+      deps.log.warn("lifecycle rules could not be applied", { error: errorMessage(err) });
     }
     // RustFS (or any S3-compatible store) is not trusted to expire objects until proven, so the
     // sweeper runs alongside it; it only deletes what the rules would delete anyway.
@@ -174,7 +172,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
       await postOtlp(otlpBase, "logs", { resourceLogs: [] }, fetchImpl, 3_000);
       return null;
     } catch (err) {
-      return `OTLP/HTTP receiver at ${otlpBase} not answering: ${errText(err)}`;
+      return `OTLP/HTTP receiver at ${otlpBase} not answering: ${errorMessage(err)}`;
     }
   }
 
@@ -183,7 +181,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
       await withTimeout(deps.store.list("index/", { limit: 1 }), 5_000, "store list");
       return null;
     } catch (err) {
-      return `bucket ${deps.store.bucket} not reachable: ${errText(err)}`;
+      return `bucket ${deps.store.bucket} not reachable: ${errorMessage(err)}`;
     }
   }
 
@@ -194,7 +192,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
       const res = await fetchImpl(url, { signal: AbortSignal.timeout(3_000) });
       return res.ok ? null : `ListQueues at ${config.queue.endpoint} answered HTTP ${res.status}`;
     } catch (err) {
-      return `SQS endpoint ${config.queue.endpoint} not answering: ${errText(err)}`;
+      return `SQS endpoint ${config.queue.endpoint} not answering: ${errorMessage(err)}`;
     }
   }
 
@@ -244,7 +242,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
         await deps.store.ensureBucket();
         return;
       } catch (err) {
-        if (Date.now() > deadline) throw new Error(`could not create bucket ${deps.store.bucket}: ${errText(err)}`, { cause: err });
+        if (Date.now() > deadline) throw new Error(`could not create bucket ${deps.store.bucket}: ${errorMessage(err)}`, { cause: err });
         await sleep(pollMs);
       }
     }
@@ -294,7 +292,7 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     try {
       await postOtlp(otlpBase, "logs", otlpLogs([{ serviceName: PROBE.service, worktree: PROBE.worktree, body: marker }], deps.clock.now()), fetchImpl);
     } catch (err) {
-      return roundTripFailed(`could not send a test record: ${errText(err)}`);
+      return roundTripFailed(`could not send a test record: ${errorMessage(err)}`);
     }
     const prefix = appSignalPrefix(PROBE.worktree, PROBE.service, "logs");
     const seen = new Set<string>();

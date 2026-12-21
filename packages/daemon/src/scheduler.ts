@@ -2,7 +2,7 @@
  * Interval job scheduler. A job never overlaps itself: if a run is still going when the next
  * tick comes, the tick is skipped. A failing job is logged and retried at the next tick.
  */
-import { NotImplementedError, type Logger } from "@devstation/contracts";
+import { NotImplementedError, errorFields, type Logger } from "@devstation/contracts";
 
 export interface JobStatus {
   name: string;
@@ -89,10 +89,12 @@ export class Scheduler {
         job.status.last_error = null;
       } catch (err) {
         job.status.last_ok = false;
-        job.status.last_error = err instanceof Error ? err.message : String(err);
+        // Never an empty `error`: Node's network errors and AWS SDK errors can have an empty message.
+        const fields = errorFields(err);
+        job.status.last_error = fields.error;
         // Stubs fail on every tick; log those once instead of every 30 seconds.
         if (!(err instanceof NotImplementedError) || job.status.runs === 0) {
-          this.log.warn(`job ${name} failed`, { error: job.status.last_error });
+          this.log.warn(`job ${name} failed`, { ...fields });
         }
       } finally {
         job.status.runs += 1;

@@ -3,6 +3,7 @@
  * `renderLaunchAgent`). On start it listens on 127.0.0.1, brings the Compose stack up (which
  * ensures the bucket and lifecycle rules and renders the collector config), then starts the jobs.
  */
+import { errorFields } from "@devstation/contracts";
 import { UI_DIST_DIR } from "@devstation/ui";
 import { stateDir } from "./config.ts";
 import { jsonLogger, startDaemon, type RunningDaemon, type StartOptions } from "./daemon.ts";
@@ -24,7 +25,7 @@ export async function main(extra: Partial<StartOptions> = {}): Promise<RunningDa
     });
     return d;
   } catch (err) {
-    log.error("devstationd failed to start", { error: err instanceof Error ? err.message : String(err) });
+    log.error("devstationd failed to start", { ...errorFields(err) });
     process.exit(1);
   }
 }

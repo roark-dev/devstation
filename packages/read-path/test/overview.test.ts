@@ -1,5 +1,6 @@
 /** Storage panel and worktree activity (DESIGN.md "Overview screen"). */
 import { describe, expect, it } from "vitest";
+import * as fc from "fast-check";
 import { ConfigSchema, StoragePanelSchema, StorageSnapshotSchema, storageSnapshotKey } from "@devstation/contracts";
 import { fixtureObjects } from "@devstation/contracts/fixtures";
 import { createReadPathModule } from "../src/module.ts";
@@ -79,6 +80,35 @@ describe("storage accounting", () => {
     const config = ConfigSchema.parse({ warnings: { bucket_gb: 1e-9 } });
     const panel = await createReadPathModule(makeDeps(store, clock, config)).accountStorage({ full: true });
     expect(panel.warnings.map((w) => w.code)).toEqual(["bucket_size"]);
+  });
+
+  it("warns when the snapshot is older than twice the accounting interval (the job keeps failing)", async () => {
+    const { rp, clock } = await setup();
+    await rp.accountStorage({ full: true });
+    clock.advance(9 * 60_000);
+    expect((await rp.storage()).warnings).toEqual([]);
+    // The live case: accounting failed from 2026-12-19 14:22 until 2026-12-21 18:21.
+    clock.advance(2 * 24 * 3_600_000);
+    const [w, ...rest] = (await rp.storage()).warnings;
+    expect(rest).toEqual([]);
+    expect(w).toMatchObject({ code: "storage_stale", level: "warning" });
+    expect(w?.message).toMatch(/storage figures are from 2026-12-18T04:30:00.000Z \(2 days old\); storage accounting runs every 5 minutes and has not finished since/);
+  });
+
+  it("property: the stale-snapshot warning appears exactly when the snapshot is older than 2 × the interval", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 1, max: 120 }), fc.integer({ min: 0, max: 600 * 60 }), async (minutes, ageSeconds) => {
+        const clock = new FixedClock("2026-12-18T04:30:00Z");
+        const store = memStore(clock);
+        await putAll(store, fixtureObjects({ at: WRITE_AT, sources: ["app"] }));
+        const rp = createReadPathModule(makeDeps(store, clock, ConfigSchema.parse({ jobs: { storage_accounting_minutes: minutes } })));
+        await rp.accountStorage({ full: true });
+        clock.advance(ageSeconds * 1000);
+        const stale = (await rp.storage()).warnings.some((x) => x.code === "storage_stale");
+        expect(stale).toBe(ageSeconds * 1000 > 2 * minutes * 60_000);
+      }),
+      { numRuns: 50 },
+    );
   });
 });
 

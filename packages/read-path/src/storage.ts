@@ -63,6 +63,28 @@ function sumSizes(xs: Iterable<Size>): Size {
   return out;
 }
 
+/**
+ * Warns when the latest snapshot is older than twice the accounting interval: the job has been
+ * failing (e.g. the store was unreachable) and the figures shown are out of date.
+ */
+export function staleSnapshotWarning(takenAt: string, now: Date, intervalMinutes: number): StoragePanel["warnings"][number] | null {
+  const ageMs = now.getTime() - Date.parse(takenAt);
+  if (!(ageMs > 2 * intervalMinutes * 60_000)) return null;
+  return {
+    code: "storage_stale",
+    level: "warning",
+    message: `storage figures are from ${takenAt} (${ageText(ageMs)} old); storage accounting runs every ${intervalMinutes} minutes and has not finished since: check the store and the daemon log ("job storage-accounting failed")`,
+    link: "/",
+  };
+}
+
+function ageText(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 120) return `${minutes} minutes`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
+}
+
 export interface StorageDeps {
   store: StoreClient;
   clock: Clock;
@@ -184,6 +206,8 @@ export class StorageAccountant {
         link: "/",
       });
     }
+    const stale = staleSnapshotWarning(latest.taken_at, this.deps.clock.now(), config.jobs.storage_accounting_minutes);
+    if (stale !== null) warnings.push(stale);
     return {
       taken_at: latest.taken_at,
       total_bytes: total,
