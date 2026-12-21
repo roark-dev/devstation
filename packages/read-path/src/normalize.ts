@@ -191,7 +191,6 @@ export interface EventInfo {
   text: string | null;
 }
 
-/** Classifies one agent record for the timeline and the session counters. */
 /** Claude Code sends `<REDACTED>` unless prompt logging is on (`OTEL_LOG_USER_PROMPTS=1`). */
 const REDACTED = "<REDACTED>";
 
@@ -200,6 +199,7 @@ function recordedPrompt(...candidates: (string | null)[]): string | null {
   return candidates.find((c) => c !== null && c !== REDACTED) ?? candidates.find((c) => c !== null) ?? null;
 }
 
+/** Classifies one agent record for the timeline and the session counters. */
 export function classify(tool: AgentTool, rec: DecodedRecord): EventInfo {
   const name = eventNameOf(tool, rec) ?? "(unnamed)";
   const base: EventInfo = {
