@@ -424,6 +424,9 @@ totals = token_spend), no-span fallback, fast-check (any turns with/without span
 to the session totals, cost within 1e-6, session totals = token_spend, insights turn count).
 Not done (owner's choice): no time-bucketing of other events into turns, no prompt linking by trace id.
 
+**2. "Sessions" → "Coding Sessions"** (nav label and screen heading; the route `/sessions` is unchanged). Tests:
+`ui/test/routes.test.ts` (nav labels), `ui/test/screens.test.ts` (heading).
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):

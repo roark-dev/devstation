@@ -111,7 +111,7 @@ export function parseDeepLink(url: string): string | null {
 export const NAV: readonly { label: string; path: string; screens: readonly UiRoute["screen"][] }[] = [
   { label: "Overview", path: UI_PATHS.overview, screens: ["overview"] },
   { label: "Worktrees", path: `${UI_PATHS.overview}#worktrees`, screens: ["worktree"] },
-  { label: "Sessions", path: UI_PATHS.sessions, screens: ["sessions", "session"] },
+  { label: "Coding Sessions", path: UI_PATHS.sessions, screens: ["sessions", "session"] },
   { label: "App logs", path: UI_PATHS.appLogs, screens: ["appLogs", "trace"] },
   { label: "Spend", path: UI_PATHS.spend, screens: ["spend"] },
   { label: "Settings", path: UI_PATHS.settings, screens: ["settings"] },

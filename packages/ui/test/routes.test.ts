@@ -47,7 +47,7 @@ describe("UI paths", () => {
   });
 
   it("has seven nav slots, Review last", () => {
-    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Worktrees", "Sessions", "App logs", "Spend", "Settings", "Review"]);
+    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Worktrees", "Coding Sessions", "App logs", "Spend", "Settings", "Review"]);
   });
 
   it("System is now Settings: the old path opens Settings and names its canonical path", () => {

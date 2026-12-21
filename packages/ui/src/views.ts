@@ -346,7 +346,7 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         <section class="panel"><h2>Agent sessions</h2>${sessionsTable(d.sessions, now)}</section>`;
     }
     case "sessions":
-      return html`<h1 data-screen-title>Sessions</h1><p class="muted">Agent sessions from the last 7 days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}${sessionsTable(d.items, now)}`;
+      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted">Agent sessions from the last 7 days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}${sessionsTable(d.items, now)}`;
     case "session": {
       const s = d.summary;
       return html`<h1 data-screen-title>Session ${d.id}</h1>

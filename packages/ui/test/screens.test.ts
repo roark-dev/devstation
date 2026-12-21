@@ -133,6 +133,7 @@ describe("screens on mock data (logic level)", () => {
     if (all.screen !== "sessions") throw new Error("expected sessions");
     expect(all.repos).toEqual(["fixture"]);
     const out = renderScreen(all, NOW).value;
+    expect(out).toContain("<h1 data-screen-title>Coding Sessions</h1>");
     expect(out).toContain("<th>Repo</th>");
     expect(out).toContain("<th>Branch</th>");
     expect(out).toContain(`href="${UI_PATHS.sessions}?repo=fixture"`);
