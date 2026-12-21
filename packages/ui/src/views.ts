@@ -10,6 +10,7 @@ import type {
   RequestListItem,
   ServiceCheck,
   SessionListItem,
+  SessionView,
   TimelineEntry,
   TokenSpendOutput,
   Warning,
@@ -167,6 +168,35 @@ function tokens(t: { input_tokens: number; output_tokens: number; cache_read_tok
   return `${formatCount(t.input_tokens)} in · ${formatCount(t.output_tokens)} out · ${formatCount(t.cache_read_tokens + t.cache_write_tokens)} cache`;
 }
 
+function pct(r: number | null): string {
+  return r === null ? "–" : `${(r * 100).toFixed(1)}%`;
+}
+
+function ms(n: number | null): string {
+  return n === null ? "–" : formatDuration(n);
+}
+
+/** Where a session's tokens and time went, and what went wrong (agent-optimization insights). */
+function insightsPanel(s: SessionView): Html {
+  const i = s.insights;
+  const split = i.cost_split;
+  const errs = Object.entries(i.quality.errors).filter(([, n]) => n > 0);
+  return html`<section class="panel" data-insights><h2>Insights</h2>${dl([
+    ["Cost main / subagent / side", `${formatUsd(split.main.cost_usd)} / ${formatUsd(split.subagent.cost_usd)} / ${formatUsd(split.side.cost_usd)}`],
+    ["Cache hit rate", `${pct(i.cache.hit_rate)} (writes 5m ${formatCount(i.cache.write_5m_tokens)}, 1h ${formatCount(i.cache.write_1h_tokens)})`],
+    ["Time to first token p50 / p90", `${ms(i.latency.ttft_ms.p50)} / ${ms(i.latency.ttft_ms.p90)}`],
+    ["Time in model / tools / waiting on user", `${formatDuration(i.latency.time_ms.api)} / ${formatDuration(i.latency.time_ms.tool)} / ${formatDuration(i.latency.time_ms.blocked_on_user)}`],
+    ["Tool failure rate", pct(i.quality.tool_failure_rate)],
+    ["Errors by kind", errs.length === 0 ? "none" : errs.map(([k, n]) => `${k} ${n}`).join(", ")],
+    ["Compactions", `${i.quality.compactions.count} (${formatCount(i.quality.compactions.pre_tokens)} → ${formatCount(i.quality.compactions.post_tokens)} tokens)`],
+  ])}
+    <table class="turns"><thead><tr><th>Turn</th><th>Started</th><th class="num">Duration</th><th class="num">Tool calls</th><th class="num">Errors</th><th class="num">Cost</th></tr></thead><tbody>
+      ${s.turns.top.length === 0 ? empty(6, "No turns.") : null}
+      ${s.turns.top.map((t) => html`<tr data-turn="${t.turn_id}"><td>${t.turn_id}</td><td>${formatTime(t.started_at)}</td><td class="num">${formatDuration(t.duration_ms)}</td><td class="num">${formatCount(t.tool_calls)}</td><td class="num">${formatCount(t.errors)}</td><td class="num">${formatUsd(t.totals.cost_usd)}</td></tr>`)}
+    </tbody></table>
+    <p class="muted">Costliest ${s.turns.top.length} of ${s.turns.count} turns.</p></section>`;
+}
+
 function sessionsTable(items: readonly SessionListItem[], now: Date): Html {
   return html`<table class="sessions">
     <thead><tr><th>Session</th><th>Tool</th><th>Worktree</th><th>Started</th><th class="num">Duration</th><th>Tokens</th><th class="num">Cost</th></tr></thead>
@@ -308,7 +338,8 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
               ["Tokens", tokens(s.totals)],
               ["Cost", formatUsd(s.totals.cost_usd)],
               ["Models", Object.keys(s.by_model).join(", ")],
-            ])}</section>`}
+            ])}</section>
+            ${insightsPanel(s)}`}
         <section class="panel"><h2>Timeline</h2>${timelineTable(d.timeline)}</section>`;
     }
     case "appLogs":

@@ -115,6 +115,17 @@ describe("screens on mock data (logic level)", () => {
     expect(row("span")).toMatch(/886 ms|0\.9 s/);
   });
 
+  it("the session page shows the insights: cost split, cache, latency, errors by kind and the costliest turns", async () => {
+    const mock = await createMock({ now: NOW });
+    const data = await loadScreen(inProcess(mock), { screen: "session", id: "e6a551c0-feac-4778-9ffa-e98f64eec6c2" }, NOW);
+    if (data.screen !== "session" || data.summary === null) throw new Error("expected a session summary");
+    const out = renderScreen(data, NOW).value;
+    const panel = out.slice(out.indexOf("data-insights"), out.indexOf("</section>", out.indexOf("data-insights")));
+    for (const label of ["Cost main / subagent / side", "Cache hit rate", "Time to first token p50 / p90", "Tool failure rate", "Errors by kind", "Compactions"]) expect(panel).toContain(label);
+    expect(panel).toContain(`data-turn="${data.summary.turns.top[0]?.turn_id ?? ""}"`);
+    expect(panel).toContain(`of ${data.summary.turns.count} turns`);
+  });
+
   it("an unknown worktree is a not_found API error, surfaced to the page", async () => {
     const mock = await createMock({ now: NOW });
     await expect(loadScreen(inProcess(mock), { screen: "worktree", id: "nope" }, NOW)).rejects.toThrow(/unknown worktree/);
