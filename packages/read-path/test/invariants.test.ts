@@ -51,7 +51,7 @@ async function moduleWith(objs: readonly { key: string; body: Uint8Array }[], ca
 describe("response cap (property)", () => {
   it("no tool output exceeds mcp.response_cap_bytes, whatever the data and the cap", async () => {
     await fc.assert(
-      fc.property(objectsArb, fc.integer({ min: 1_500, max: 60_000 }), async (items, cap) => {
+      fc.property(objectsArb, fc.integer({ min: 8_192, max: 60_000 }), async (items, cap) => {
         const rp = await moduleWith(items.map((i) => i.obj), cap);
         const window = { from: new Date(T0 - 3_600_000).toISOString(), to: new Date(NOW).toISOString() };
         const outputs: unknown[] = [
@@ -61,6 +61,8 @@ describe("response cap (property)", () => {
           await rp.search({ kind: "app", query: "fixture", ...window }),
           await rp.spend({ group_by: "session", ...window }),
           await rp.spend({ group_by: "day", ...window }),
+          await rp.insights({ group_by: "session", ...window }),
+          await rp.insights({ group_by: "day", ...window }),
         ];
         const session = items[0]?.call.session ?? "a";
         for (const view of ["summary", "timeline", "raw"] as const) {
@@ -80,7 +82,7 @@ describe("response cap (property)", () => {
 
   it("an MCP tool result (structured content plus its JSON text) never exceeds the cap", async () => {
     await fc.assert(
-      fc.property(objectsArb, fc.integer({ min: 3_000, max: 60_000 }), async (items, cap) => {
+      fc.property(objectsArb, fc.integer({ min: 8_192, max: 60_000 }), async (items, cap) => {
         const rp = await moduleWith(items.map((i) => i.obj), cap);
         const window = { from: new Date(T0 - 3_600_000).toISOString(), to: new Date(NOW).toISOString() };
         const session = items[0]?.call.session ?? "a";
@@ -90,6 +92,8 @@ describe("response cap (property)", () => {
           await cappedResult(cap, (c) => rp.queries.get({ kind: "agent", id: session, view: "raw" }, c)),
           await cappedResult(cap, (c) => rp.queries.search({ kind: "agent", query: "e", ...window }, c)),
           await cappedResult(cap, (c) => rp.queries.spend({ group_by: "session", ...window }, c)),
+          await cappedResult(cap, (c) => rp.queries.get({ kind: "agent", id: session, view: "summary" }, c)),
+          await cappedResult(cap, (c) => rp.queries.insights({ group_by: "session", ...window }, c)),
         ];
         for (const r of results) {
           expect(r.isError ?? false).toBe(false);

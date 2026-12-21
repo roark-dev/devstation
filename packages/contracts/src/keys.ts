@@ -169,11 +169,19 @@ export const INDEX_PREFIX = "index/";
 export const INDEX_AGENT_PREFIX = "index/agent/";
 export const INDEX_SPEND_PREFIX = "index/spend/";
 export const INDEX_STORAGE_PREFIX = "index/storage/";
+export const INDEX_SESSION_PREFIX = "index/session/";
 export const CHECKPOINT_KEY = "index/_checkpoint.json";
+/** Trace id to session map used to attach records that carry a trace id but no session id. */
+export const TRACE_MAP_KEY = "index/_traces.json";
 
 /** Session summary, keyed by the session's start date. */
 export function sessionSummaryKey(startedAt: Date, tool: AgentTool, sessionId: string): string {
   return `${INDEX_AGENT_PREFIX}${dayPartition(startedAt)}/${tool}/${sanitizeSegment(sessionId)}.json`;
+}
+
+/** Session detail (entries, hour buckets, turns), keyed by session only so it never moves. */
+export function sessionDetailKey(tool: AgentTool, sessionId: string): string {
+  return `${INDEX_SESSION_PREFIX}${tool}/${sanitizeSegment(sessionId)}.json`;
 }
 
 export function spendRollupKey(day: Date): string {

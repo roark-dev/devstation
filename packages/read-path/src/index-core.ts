@@ -4,34 +4,40 @@
  * every merge is commutative (min, max, sums on an exact cost grid, sorted sets).
  */
 import {
+  INDEX_FORMAT_VERSION,
   RESOURCE_ATTRS,
   isoDay,
   sanitizeSegment,
   zeroTotals,
   type AgentTool,
   type NormalizedTokenRow,
+  type SessionAgg,
+  type SessionDetail,
+  type SessionEntry,
   type SessionSummary,
   type SpendRollup,
   type SpendRollupRow,
   type TokenTotals,
+  type TurnStat,
 } from "@devstation/contracts";
-import { strAttr, type DecodedObject } from "./decode.ts";
-import { classify, sessionIdOf, tokenRow } from "./normalize.ts";
+import { NONE, aggTotals, canonicalAgg, emptyAgg, errorTotal, foldRecord, foldTurn, mergeAll, mergeInto, mergeTurns } from "./agg.ts";
+import { strAttr, type DecodedObject, type DecodedRecord } from "./decode.ts";
+import { factsOf, sessionIdOf, tokenRow } from "./normalize.ts";
 import { addTotals, combineCostSource, pickTotals, totalsEqual, totalsOfRow } from "./totals.ts";
 
-/** What one raw object contributes to one session. */
+/** What one (raw object, trace) entry contributes to one session. */
 export interface SessionDelta {
   tool: AgentTool;
   session_id: string;
   service_name: string | null;
   worktree: string | null;
   repo: string | null;
-  /** Epoch ms; null when no record carried a time. */
-  first_at: number | null;
-  last_at: number | null;
-  prompts: number;
-  tool_calls: number;
-  errors: number;
+  /** Epoch ms; first record time and last record end (time + duration). */
+  first_at: number;
+  last_at: number;
+  entry: SessionEntry;
+  hours: Record<string, SessionAgg>;
+  turns: Record<string, TurnStat>;
   rows: NormalizedTokenRow[];
 }
 
@@ -46,116 +52,247 @@ function minStr(a: string | null, b: string | null): string | null {
   return a < b ? a : b;
 }
 
-function minNum(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.min(a, b);
+/** A record's event time: its own time, else the start of its object's hour. */
+export function eventTime(rec: DecodedRecord, fallbackAt: number): number {
+  return rec.at ?? fallbackAt;
 }
 
-function maxNum(a: number | null, b: number | null): number | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  return Math.max(a, b);
+/** Hour bucket key `YYYY-MM-DDTHH` (UTC). */
+export function hourKeyOf(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 13);
 }
 
-/**
- * Splits a decoded agent object into per-session deltas. `fallbackAt` (the key's hour) is used
- * as the time of a session whose records carry no timestamp at all.
- */
-export function contributions(key: string, tool: AgentTool, obj: DecodedObject, fallbackAt: number): Map<string, SessionDelta> {
-  const out = new Map<string, SessionDelta>();
-  for (const rec of obj.records) {
-    if (rec.signal === "metrics") continue;
+export function hourKeyStart(hk: string): number {
+  return Date.parse(`${hk}:00:00.000Z`);
+}
+
+/** True when `rec` belongs to entry (`t`) of the session with index key `sk` (`sessionKeyOf`). */
+export function belongs(tool: AgentTool, rec: DecodedRecord, sk: string, t: string | null): boolean {
+  if (rec.signal === "metrics") return false;
+  const sid = sessionIdOf(tool, rec);
+  return t === null ? sid !== null && sessionKeyOf(tool, sid) === sk : sid === null && rec.traceId === t;
+}
+
+/** Indexes of the records of entry (`sk`, `t`) in an object. */
+export function entryIndexes(tool: AgentTool, records: readonly DecodedRecord[], sk: string, t: string | null): number[] {
+  const out: number[] = [];
+  records.forEach((r, i) => {
+    if (belongs(tool, r, sk, t)) out.push(i);
+  });
+  return out;
+}
+
+export interface Partition {
+  /** Session id -> indexes of the records carrying it. */
+  bySession: Map<string, number[]>;
+  /** Trace id -> indexes of records with that trace and no session id. */
+  orphans: Map<string, number[]>;
+  /** Trace id -> the first session id seen on a record of that trace, in record order. */
+  traceSessions: Map<string, string>;
+}
+
+export function partition(tool: AgentTool, records: readonly DecodedRecord[]): Partition {
+  const p: Partition = { bySession: new Map(), orphans: new Map(), traceSessions: new Map() };
+  records.forEach((rec, i) => {
+    if (rec.signal === "metrics") return;
     const sid = sessionIdOf(tool, rec);
-    if (sid === null) continue;
-    const sk = sessionKeyOf(tool, sid);
-    let d = out.get(sk);
-    if (d === undefined) {
-      d = {
-        tool,
-        session_id: sid,
-        service_name: null,
-        worktree: null,
-        repo: null,
-        first_at: null,
-        last_at: null,
-        prompts: 0,
-        tool_calls: 0,
-        errors: 0,
-        rows: [],
-      };
-      out.set(sk, d);
+    if (sid !== null) {
+      p.bySession.set(sid, [...(p.bySession.get(sid) ?? []), i]);
+      if (rec.traceId !== null && !p.traceSessions.has(rec.traceId)) p.traceSessions.set(rec.traceId, sid);
+    } else if (rec.traceId !== null) {
+      p.orphans.set(rec.traceId, [...(p.orphans.get(rec.traceId) ?? []), i]);
     }
+  });
+  return p;
+}
+
+/** Folds one record into hour buckets and turns (mutates both). */
+export function foldInto(hours: Record<string, SessionAgg>, turns: Record<string, TurnStat> | null, tool: AgentTool, rec: DecodedRecord, key: string, fallbackAt: number): void {
+  const at = eventTime(rec, fallbackAt);
+  const hk = hourKeyOf(at);
+  const facts = factsOf(tool, rec);
+  const row = tokenRow(tool, rec, key);
+  const agg = hours[hk] ?? emptyAgg();
+  hours[hk] = agg;
+  foldRecord(agg, facts, row, at);
+  if (turns !== null) foldTurn(turns, facts, row, at, at + Math.max(0, rec.durationMs ?? 0));
+}
+
+/** The delta of the records `idxs` of one object for session `sessionId`, entry trace `t`. */
+export function buildDelta(key: string, tool: AgentTool, sessionId: string, t: string | null, records: readonly DecodedRecord[], idxs: readonly number[], fallbackAt: number): SessionDelta {
+  const d: SessionDelta = {
+    tool,
+    session_id: sessionId,
+    service_name: null,
+    worktree: null,
+    repo: null,
+    first_at: Number.POSITIVE_INFINITY,
+    last_at: Number.NEGATIVE_INFINITY,
+    entry: { k: key, t, n: 0, min: 0, max: 0 },
+    hours: {},
+    turns: {},
+    rows: [],
+  };
+  for (const i of idxs) {
+    const rec = records[i];
+    if (rec === undefined) continue;
+    const at = eventTime(rec, fallbackAt);
+    d.entry.min = d.entry.n === 0 ? at : Math.min(d.entry.min, at);
+    d.entry.max = d.entry.n === 0 ? at : Math.max(d.entry.max, at);
+    d.entry.n += 1;
     d.service_name = minStr(d.service_name, strAttr({ attributes: {}, resource: rec.resource }, RESOURCE_ATTRS.serviceName));
     d.worktree = minStr(d.worktree, strAttr(rec, RESOURCE_ATTRS.worktree));
     d.repo = minStr(d.repo, strAttr(rec, RESOURCE_ATTRS.repo));
     if (rec.at !== null) {
-      d.first_at = minNum(d.first_at, rec.at);
-      d.last_at = maxNum(d.last_at, rec.at + (rec.durationMs ?? 0));
+      d.first_at = Math.min(d.first_at, rec.at);
+      d.last_at = Math.max(d.last_at, rec.at + (rec.durationMs ?? 0));
     }
-    const info = classify(tool, rec);
-    if (info.type === "user_prompt") d.prompts += 1;
-    if (info.type === "tool_result") {
-      d.tool_calls += 1;
-      if (info.success === false) d.errors += 1;
-    }
-    if (info.type === "api_error") d.errors += 1;
+    foldInto(d.hours, d.turns, tool, rec, key, fallbackAt);
     const row = tokenRow(tool, rec, key);
     if (row !== null) d.rows.push(row);
   }
-  for (const d of out.values()) {
-    d.first_at ??= fallbackAt;
-    d.last_at ??= fallbackAt;
+  if (!Number.isFinite(d.first_at)) d.first_at = fallbackAt;
+  if (!Number.isFinite(d.last_at)) d.last_at = fallbackAt;
+  return d;
+}
+
+/**
+ * Splits a decoded agent object into per-session deltas: the records carrying a session id, plus
+ * records without one whose trace `resolve` maps to a session (and, before `resolve`, to a session
+ * named by another record of the same object).
+ */
+export function contributions(key: string, tool: AgentTool, obj: DecodedObject, fallbackAt: number, resolve: (traceId: string) => string | null = () => null): Map<string, SessionDelta[]> {
+  const out = new Map<string, SessionDelta[]>();
+  const p = partition(tool, obj.records);
+  const push = (d: SessionDelta): void => {
+    const sk = sessionKeyOf(tool, d.session_id);
+    out.set(sk, [...(out.get(sk) ?? []), d]);
+  };
+  for (const [sid, idxs] of p.bySession) push(buildDelta(key, tool, sid, null, obj.records, idxs, fallbackAt));
+  for (const [trace, idxs] of p.orphans) {
+    const sid = resolve(trace) ?? p.traceSessions.get(trace) ?? null;
+    if (sid !== null) push(buildDelta(key, tool, sid, trace, obj.records, idxs, fallbackAt));
   }
   return out;
 }
 
-function sortedRecord<T>(m: Map<string, T>): Record<string, T> {
+function compareEntry(a: Pick<SessionEntry, "k" | "t">, b: Pick<SessionEntry, "k" | "t">): number {
+  if (a.k !== b.k) return a.k < b.k ? -1 : 1;
+  if (a.t === b.t) return 0;
+  if (a.t === null) return -1;
+  if (b.t === null) return 1;
+  return a.t < b.t ? -1 : 1;
+}
+
+export function hasEntry(detail: SessionDetail | null, e: Pick<SessionEntry, "k" | "t">): boolean {
+  if (detail === null) return false;
+  let lo = 0;
+  let hi = detail.entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const x = detail.entries[mid];
+    if (x === undefined) return false;
+    const c = compareEntry(x, e);
+    if (c === 0) return true;
+    if (c < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return false;
+}
+
+function sortedRecord<T>(m: Record<string, T>): Record<string, T> {
   const out: Record<string, T> = {};
-  for (const k of [...m.keys()].toSorted()) {
-    const v = m.get(k);
+  for (const k of Object.keys(m).toSorted()) {
+    const v = m[k];
     if (v !== undefined) out[k] = v;
   }
   return out;
 }
 
-function insertSorted(keys: readonly string[], key: string): string[] {
-  if (keys.includes(key)) return [...keys];
-  return [...keys, key].toSorted();
+/**
+ * Applies one entry's delta to a session detail, in place (a new detail when `detail` is null).
+ * The caller guarantees the entry is not yet in `detail.entries` (that check is what makes
+ * indexing idempotent). Call `canonicalDetail` before writing.
+ */
+export function applyDelta(detail: SessionDetail | null, d: SessionDelta, nowIso: string): SessionDetail {
+  const out: SessionDetail = detail ?? {
+    schema_version: INDEX_FORMAT_VERSION,
+    tool: d.tool,
+    session_id: d.session_id,
+    service_name: d.service_name ?? d.tool,
+    worktree: d.worktree,
+    repo: d.repo,
+    started_at: new Date(d.first_at).toISOString(),
+    last_seen_at: new Date(d.last_at).toISOString(),
+    entries: [],
+    hours: {},
+    turns: {},
+    updated_at: nowIso,
+  };
+  for (const [hk, a] of Object.entries(d.hours)) {
+    const t = out.hours[hk] ?? emptyAgg();
+    mergeInto(t, a);
+    out.hours[hk] = t;
+  }
+  mergeTurns(out.turns, d.turns);
+  if (detail !== null) {
+    out.session_id = minStr(detail.session_id, d.session_id) ?? d.session_id;
+    out.service_name = minStr(detail.service_name, d.service_name) ?? d.tool;
+    out.worktree = minStr(detail.worktree, d.worktree);
+    out.repo = minStr(detail.repo, d.repo);
+    out.started_at = new Date(Math.min(Date.parse(detail.started_at), d.first_at)).toISOString();
+    out.last_seen_at = new Date(Math.max(Date.parse(detail.last_seen_at), d.last_at)).toISOString();
+  }
+  let lo = 0;
+  let hi = out.entries.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const e = out.entries[mid];
+    if (e !== undefined && compareEntry(e, d.entry) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  out.entries.splice(lo, 0, { ...d.entry });
+  out.updated_at = nowIso;
+  return out;
 }
 
-/**
- * Applies one object's delta to a session summary. The caller guarantees `key` is not yet in
- * `summary.raw_keys` (that check is what makes indexing idempotent).
- */
-export function applyDelta(summary: SessionSummary | null, key: string, d: SessionDelta, nowIso: string): SessionSummary {
-  const first = d.first_at ?? 0;
-  const last = d.last_at ?? first;
-  const byModel = new Map<string, TokenTotals>(Object.entries(summary?.by_model ?? {}));
-  let totals = summary?.totals ?? zeroTotals();
-  for (const r of d.rows) {
-    const t = totalsOfRow(r);
-    totals = addTotals(totals, t);
-    byModel.set(r.model, addTotals(byModel.get(r.model) ?? zeroTotals(), t));
-  }
-  const started = summary === null ? first : Math.min(Date.parse(summary.started_at), first);
-  const lastSeen = summary === null ? last : Math.max(Date.parse(summary.last_seen_at), last);
+/** Sorted maps and canonical aggregates, so equal details serialize identically. */
+export function canonicalDetail(d: SessionDetail): SessionDetail {
   return {
-    schema_version: 1,
-    tool: d.tool,
-    session_id: summary === null ? d.session_id : minStr(summary.session_id, d.session_id) ?? d.session_id,
-    service_name: minStr(summary?.service_name ?? null, d.service_name) ?? d.tool,
-    worktree: minStr(summary?.worktree ?? null, d.worktree),
-    repo: minStr(summary?.repo ?? null, d.repo),
-    started_at: new Date(started).toISOString(),
-    last_seen_at: new Date(lastSeen).toISOString(),
-    prompt_count: (summary?.prompt_count ?? 0) + d.prompts,
-    tool_call_count: (summary?.tool_call_count ?? 0) + d.tool_calls,
-    error_count: (summary?.error_count ?? 0) + d.errors,
-    totals,
-    by_model: sortedRecord(byModel),
-    raw_keys: insertSorted(summary?.raw_keys ?? [], key),
-    updated_at: nowIso,
+    ...d,
+    hours: Object.fromEntries(Object.entries(sortedRecord(d.hours)).map(([k, a]) => [k, canonicalAgg(a)])),
+    turns: sortedRecord(d.turns),
+  };
+}
+
+/** The session's lifetime aggregate (all hour buckets merged). */
+export function lifetimeAgg(detail: SessionDetail): SessionAgg {
+  return mergeAll(Object.values(detail.hours));
+}
+
+/** The compact summary written next to the detail, for listing. */
+export function summarize(detail: SessionDetail): SessionSummary {
+  const a = lifetimeAgg(detail);
+  return {
+    schema_version: INDEX_FORMAT_VERSION,
+    tool: detail.tool,
+    session_id: detail.session_id,
+    service_name: detail.service_name,
+    worktree: detail.worktree,
+    repo: detail.repo,
+    started_at: detail.started_at,
+    last_seen_at: detail.last_seen_at,
+    prompt_count: a.prompts,
+    command_count: a.commands,
+    turn_count: Object.keys(detail.turns).filter((k) => k !== NONE).length,
+    tool_call_count: a.tool_calls,
+    error_count: errorTotal(a.errors),
+    errors: a.errors,
+    totals: aggTotals(a),
+    by_model: sortedRecord(a.by_model),
+    entry_count: detail.entries.length,
+    raw_key_count: new Set(detail.entries.map((e) => e.k)).size,
+    updated_at: detail.updated_at,
   };
 }
 
@@ -223,9 +360,9 @@ export function sessionRollupByModel(days: RollupDays, tool: AgentTool, sessionK
   return out;
 }
 
-/** True when the rollup rows of a session agree with its summary (no half-applied object). */
-export function rollupMatchesSummary(byModel: Map<string, TokenTotals>, summary: SessionSummary | null): boolean {
-  const expected = new Map(Object.entries(summary?.by_model ?? {}).filter(([, t]) => t.requests > 0));
+/** True when the rollup rows of a session agree with its detail (no half-applied object). */
+export function rollupMatchesDetail(byModel: Map<string, TokenTotals>, detail: SessionDetail | null): boolean {
+  const expected = new Map(Object.entries(detail === null ? {} : lifetimeAgg(detail).by_model).filter(([, t]) => t.requests > 0));
   const actual = new Map([...byModel].filter(([, t]) => t.requests > 0));
   if (expected.size !== actual.size) return false;
   for (const [model, t] of expected) {

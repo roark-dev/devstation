@@ -36,6 +36,11 @@
         "event.name": "api_request",
         "model": "claude-haiku-5-5"
       }
+    },
+    {
+      "kind": "agent",
+      "query": "error",
+      "cursor": "eyJzIjp7ImYiOjAsInQiOjEsImsiOiJhIiwiaSI6MH19"
     }
   ],
   "token_spend": [
@@ -46,6 +51,20 @@
       "group_by": "worktree",
       "from": "2026-12-01T00:00:00Z",
       "to": "2026-12-18T00:00:00Z"
+    }
+  ],
+  "agent_insights": [
+    {},
+    {
+      "group_by": "session",
+      "from": "2026-12-18T00:00:00Z",
+      "to": "2026-12-19T00:00:00Z"
+    },
+    {
+      "group_by": "day",
+      "tool": "claude-code",
+      "worktree": "fixture-main-e205",
+      "limit": 7
     }
   ]
 }

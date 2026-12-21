@@ -90,3 +90,39 @@ export function fitPrefix<T, O>(items: readonly T[], cap: number, build: (kept: 
   }
   return build(items.slice(0, lo));
 }
+
+/**
+ * The longest head of `items` whose built output fits in `cap`. `build` gets the page and how many
+ * items it consumed (for the cursor). A first item too big on its own is returned alone with its
+ * strings truncated, or skipped (consumed, not shown) when even that does not fit.
+ */
+export function fitHead<T, O>(items: readonly T[], cap: number, build: (page: T[], consumed: number) => O): O {
+  const at = (n: number): O => build(items.slice(0, n), n);
+  if (jsonBytes(at(items.length)) <= cap) return at(items.length);
+  let lo = 0;
+  let hi = items.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (jsonBytes(at(mid)) <= cap) lo = mid;
+    else hi = mid - 1;
+  }
+  if (lo > 0) return at(lo);
+  const first = items[0];
+  if (first === undefined) return at(0);
+  for (const max of SHRINK_STEPS) {
+    const out = build([shrinkStrings(first, max)], 1);
+    if (jsonBytes(out) <= cap) return out;
+  }
+  return build([], 1);
+}
+
+/** The first of `candidates` (most to least complete) that fits in `cap`; the last one otherwise. */
+export function firstFitting<O>(cap: number, candidates: readonly (() => O)[]): O {
+  let last: O | undefined;
+  for (const c of candidates) {
+    last = c();
+    if (jsonBytes(last) <= cap) return last;
+  }
+  if (last === undefined) throw new Error("firstFitting: no candidates");
+  return last;
+}

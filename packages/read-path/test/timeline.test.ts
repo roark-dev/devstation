@@ -109,7 +109,7 @@ describe("agent session timeline", () => {
   });
 
   it("property: a prompt of any size and content is kept as a bounded prefix, and every page stays under the cap", async () => {
-    const cap = 6_000;
+    const cap = 8_192;
     await fc.assert(
       fc.property(fc.string({ unit: "grapheme", minLength: 1, maxLength: 6_000 }), fc.integer({ min: 0, max: 30 }), async (prompt, calls) => {
         const session = "5e55a0e1-0000-4000-8000-0000000000aa";

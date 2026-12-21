@@ -28,6 +28,7 @@ export function createReadPathModule(deps: ModuleDeps, opts: ReadPathOptions = {
     get: (input) => queries.get(input),
     search: (input) => queries.search(input),
     spend: (input) => queries.spend(input),
+    insights: (input) => queries.insights(input),
 
     async indexOnce() {
       const res = await indexer.indexOnce();

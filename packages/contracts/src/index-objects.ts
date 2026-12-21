@@ -66,9 +66,118 @@ export function zeroTotals(): TokenTotals {
   };
 }
 
-/** `index/agent/<YYYY>/<MM>/<DD>/<tool>/<session_id>.json` */
+/** Index format version. A store indexed by an older format must be rebuilt (`devstation index rebuild`). */
+export const INDEX_FORMAT_VERSION = 2;
+
+export const CostSourceSchema = z.enum(["reported", "computed", "mixed", "unknown"]);
+export type CostSource = z.infer<typeof CostSourceSchema>;
+
+/**
+ * Mergeable latency histogram, integer ms. Bucket `i` holds values in (1.1^(i-1), 1.1^i]; bucket 0
+ * holds values <= 1. Percentiles read from it are within 10%; `sum` and `max` are exact.
+ */
+export const HistSchema = z.object({ n: count, sum: count, max: count, b: z.record(z.string(), count) });
+export type Hist = z.infer<typeof HistSchema>;
+
+/** Failures by kind. `error_count` is their sum. */
+export const ErrorCountsSchema = z.object({
+  /** Failed model-call attempts (Claude `api_error`, Codex `response.failed` or a failed `codex.api_request`). */
+  api_error: count,
+  /** Claude `api_retries_exhausted`: a request that gave up after retrying. */
+  api_retries_exhausted: count,
+  /** Claude `internal_error`. */
+  internal_error: count,
+  /** Tool results with success=false. */
+  tool_failure: count,
+  /** Tool decisions that rejected the call (config, hook or user). */
+  tool_rejected: count,
+});
+export type ErrorCounts = z.infer<typeof ErrorCountsSchema>;
+
+export const ToolStatSchema = z.object({ calls: count, failures: count, rejections: count, ms: HistSchema });
+export const SubagentStatSchema = z.object({ count, total_tokens: count, tool_uses: count, duration_ms: count });
+
+/**
+ * Everything the index aggregates about a session's records, for one hour (detail buckets) or merged.
+ * Every field merges commutatively (sums, min, max, histogram sums), so folding records in any
+ * order gives the same result. Times are epoch ms of the record's event time (span start).
+ */
+export const SessionAggSchema = z.object({
+  min_at: z.number().int(),
+  max_at: z.number().int(),
+  records: count,
+  by_model: z.record(z.string(), TokenTotalsSchema),
+  /** Cost source per model. */
+  cost_source: z.record(z.string(), CostSourceSchema),
+  /** Token totals by Claude `query_source` (`repl_main_thread`, `agent:…`, `agent_summary`, …); `(none)` when absent. */
+  by_source: z.record(z.string(), TokenTotalsSchema),
+  /** Token totals by `JSON.stringify([model, worktree])` (the record's `devstation.worktree`, null when absent). */
+  by_model_worktree: z.record(z.string(), TokenTotalsSchema),
+  prompts: count,
+  /** Slash commands sent as prompts (Claude `user_prompt` with `command_name`, e.g. /compact). */
+  commands: count,
+  /** Tool calls the model issued (Codex calls nested in a code-mode `exec` are not counted here). */
+  tool_calls: count,
+  errors: ErrorCountsSchema,
+  /** From `api_retries_exhausted`: attempts made and time spent retrying. */
+  retry_attempts: count,
+  retry_ms: count,
+  /** Model calls that stopped on max_tokens. */
+  max_tokens_stops: count,
+  compactions: z.object({ count, auto: count, manual: count, pre_tokens: count, post_tokens: count, duration_ms: count }),
+  subagents: z.record(z.string(), SubagentStatSchema),
+  cache: z.object({ write_5m: count, write_1h: count, outcomes: z.record(z.string(), count), miss_causes: z.record(z.string(), count) }),
+  ttft_ms: HistSchema,
+  api_ms: HistSchema,
+  /** Codex `codex.turn_ttft`. */
+  turn_ttft_ms: HistSchema,
+  /** Summed durations (parallel work overlaps, so these can exceed wall time). */
+  time_ms: z.object({ api: count, tool: count, blocked_on_user: count, interaction: count, receive_wait: count }),
+  tools: z.record(z.string(), ToolStatSchema),
+});
+export type SessionAgg = z.infer<typeof SessionAggSchema>;
+
+/** One turn (Claude `prompt.id`, Codex `turn.id`); `(none)` collects records without one. */
+export const TurnStatSchema = z.object({
+  first_at: z.number().int(),
+  last_at: z.number().int(),
+  prompts: count,
+  tool_calls: count,
+  errors: count,
+  totals: TokenTotalsSchema,
+});
+export type TurnStat = z.infer<typeof TurnStatSchema>;
+
+/**
+ * A raw object's records of one session. `t` null: records carrying the session id. `t` a trace
+ * id: records with no session id that share that trace with the session. `min`/`max` bound the
+ * records' event times (epoch ms), so readers can load only the objects a time range needs.
+ */
+export const SessionEntrySchema = z.object({ k: z.string(), t: z.string().nullable(), n: count, min: z.number().int(), max: z.number().int() });
+export type SessionEntry = z.infer<typeof SessionEntrySchema>;
+
+/** `index/session/<tool>/<session_id>.json`: the session's full index state. The summary is derived from it. */
+export const SessionDetailSchema = z.object({
+  schema_version: z.literal(INDEX_FORMAT_VERSION),
+  tool: AgentToolSchema,
+  session_id: z.string(),
+  service_name: z.string(),
+  worktree: z.string().nullable(),
+  repo: z.string().nullable(),
+  started_at: isoTime,
+  last_seen_at: isoTime,
+  /** Sorted by key, then trace (null first). Applying an object is idempotent per entry. */
+  entries: z.array(SessionEntrySchema),
+  /** Hour buckets keyed `YYYY-MM-DDTHH` (UTC, by event time). */
+  hours: z.record(z.string(), SessionAggSchema),
+  turns: z.record(z.string(), TurnStatSchema),
+  updated_at: isoTime,
+});
+export type SessionDetail = z.infer<typeof SessionDetailSchema>;
+
+/** `index/agent/<YYYY>/<MM>/<DD>/<tool>/<session_id>.json`: compact projection of the detail, for listing. */
 export const SessionSummarySchema = z.object({
-  schema_version: z.literal(1),
+  schema_version: z.literal(INDEX_FORMAT_VERSION),
   tool: AgentToolSchema,
   session_id: z.string(),
   /** `service.name` as received, e.g. `claude-code` or `codex_exec`. */
@@ -77,16 +186,37 @@ export const SessionSummarySchema = z.object({
   repo: z.string().nullable(),
   started_at: isoTime,
   last_seen_at: isoTime,
+  /** User prompts, slash commands excluded. */
   prompt_count: count,
+  command_count: count,
+  /** Distinct turn ids (Claude `prompt.id`, Codex `turn.id`). */
+  turn_count: count,
   tool_call_count: count,
   error_count: count,
+  errors: ErrorCountsSchema,
   totals: TokenTotalsSchema,
   by_model: z.record(z.string(), TokenTotalsSchema),
-  /** Every raw object key that contains a record of this session, sorted. */
-  raw_keys: z.array(z.string()),
+  /** Number of detail entries; equals the detail's when both were written by the same pass. */
+  entry_count: count,
+  /** Distinct raw objects holding records of this session. */
+  raw_key_count: count,
   updated_at: isoTime,
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;
+
+/**
+ * `index/_traces.json`: per `<tool>/<trace_id>`, the session the trace belongs to (first session
+ * seen in key order) or, while none is known, the raw keys holding records of the trace without a
+ * session id. Entries not seen for 48 hours of key time are dropped.
+ */
+export const TraceMapSchema = z.object({
+  schema_version: z.literal(1),
+  /** Greatest raw key hour processed (`YYYY/MM/DD/HH`); "" when empty. */
+  hour: z.string(),
+  traces: z.record(z.string(), z.object({ session_id: z.string().nullable(), hour: z.string(), pending: z.array(z.string()) })),
+  updated_at: isoTime,
+});
+export type TraceMap = z.infer<typeof TraceMapSchema>;
 
 /** One row per (tool, model, session, worktree) for the day. */
 export const SpendRollupRowSchema = TokenTotalsSchema.extend({
@@ -94,7 +224,7 @@ export const SpendRollupRowSchema = TokenTotalsSchema.extend({
   model: z.string(),
   session_id: z.string(),
   worktree: z.string().nullable(),
-  cost_source: z.enum(["reported", "computed", "mixed", "unknown"]),
+  cost_source: CostSourceSchema,
 });
 export type SpendRollupRow = z.infer<typeof SpendRollupRowSchema>;
 
@@ -114,7 +244,8 @@ export type SpendRollup = z.infer<typeof SpendRollupSchema>;
  * (session summaries record `raw_keys`), so a crash between write and checkpoint cannot double count.
  */
 export const CheckpointSchema = z.object({
-  schema_version: z.literal(1),
+  /** The index format version (`INDEX_FORMAT_VERSION`). */
+  schema_version: z.literal(INDEX_FORMAT_VERSION),
   updated_at: isoTime,
   prefixes: z.record(z.string(), z.object({ last_key: z.string(), updated_at: isoTime })),
 });

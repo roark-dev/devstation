@@ -12,7 +12,9 @@ import {
   OverviewSchema,
   RegistrySchema,
   SEGMENT_PATTERN,
+  SessionDetailSchema,
   SessionSummarySchema,
+  SessionViewSchema,
   SpendRollupSchema,
   StorageSnapshotSchema,
   WorktreeEntrySchema,
@@ -257,6 +259,8 @@ describe("registry and config", () => {
 describe("index, API and MCP examples", () => {
   it.each([
     ["session-summary.json", SessionSummarySchema],
+    ["session-detail.json", SessionDetailSchema],
+    ["session-view.json", SessionViewSchema],
     ["spend-rollup.json", SpendRollupSchema],
     ["checkpoint.json", CheckpointSchema],
     ["storage-snapshot.json", StorageSnapshotSchema],

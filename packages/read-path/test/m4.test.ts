@@ -88,11 +88,11 @@ describe("M4 checks (module API, fixtures in a MemoryStore)", () => {
 
   it("telemetry_get returns a session timeline in order, under the size cap, with a cursor for the rest", async () => {
     const cap = 3_000;
-    const { rp } = await setup(cap);
+    const { rp } = await setup();
     const pages: TimelineEntry[][] = [];
     let cursor: string | undefined;
     for (let i = 0; i < 100; i++) {
-      const out = TelemetryGetOutputSchema.parse(await rp.get({ kind: "agent", id: CLAUDE_SESSION, view: "timeline", ...(cursor === undefined ? {} : { cursor }) }));
+      const out = TelemetryGetOutputSchema.parse(await rp.queries.get({ kind: "agent", id: CLAUDE_SESSION, view: "timeline", ...(cursor === undefined ? {} : { cursor }) }, cap));
       expect(Buffer.byteLength(JSON.stringify(out))).toBeLessThanOrEqual(cap);
       if (out.view !== "timeline") throw new Error("expected timeline");
       pages.push(out.entries);
@@ -182,7 +182,9 @@ describe("M4 checks (module API, fixtures in a MemoryStore)", () => {
       cost_source: "computed",
     });
     expect(out.totals.requests).toBe(e["claude-code"].requests + e.codex.requests);
-    expect(out.source_keys).toEqual(["index/spend/2026/12/18.json"]);
+    // The default window (the last 24 hours) cuts 2026-12-18 part way, so the day comes from the session details.
+    expect(out.source_keys).toContain("index/spend/2026/12/18.json");
+    expect(out.source_keys.filter((k) => k.startsWith("index/session/"))).toHaveLength(2);
     const byWorktree = await rp.spend({ group_by: "worktree" });
     expect(byWorktree.rows.map((r) => r.key)).toEqual(["fixture-main-e205"]);
     const byDay = await rp.spend({ group_by: "day", tool: "codex" });
@@ -213,7 +215,7 @@ describe("MCP server over streamable HTTP (official SDK client)", () => {
   let client: Client;
   let rp: ReadPath;
   let config: DevstationConfig;
-  const CAP = 6_000;
+  const CAP = 8_192;
   const size = async (): Promise<number> => resultBytes(await client.callTool({ name: "telemetry_list", arguments: { kind: "agent" } }));
 
   beforeAll(async () => {

@@ -233,7 +233,7 @@ describe("SettingsService (persist → load)", () => {
     days: fc.integer({ min: 15, max: 3650 }),
     app: fc.integer({ min: 15, max: 400 }),
     gb: fc.double({ min: 0.5, max: 1e4, noNaN: true, noDefaultInfinity: true }),
-    cap: fc.integer({ min: 1024, max: 1e7 }),
+    cap: fc.integer({ min: 8 * 1024, max: 1e7 }),
     notify: fc.boolean(),
     port: fc.integer({ min: 20_000, max: 40_000 }),
   });

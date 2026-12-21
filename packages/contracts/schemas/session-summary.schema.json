@@ -5,7 +5,7 @@
   "properties": {
     "schema_version": {
       "type": "number",
-      "const": 1
+      "const": 2
     },
     "tool": {
       "type": "string",
@@ -47,6 +47,16 @@
       "minimum": 0,
       "maximum": 9007199254740991
     },
+    "command_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "turn_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
     "tool_call_count": {
       "type": "integer",
       "minimum": 0,
@@ -56,6 +66,44 @@
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
+    },
+    "errors": {
+      "type": "object",
+      "properties": {
+        "api_error": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "api_retries_exhausted": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "internal_error": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tool_failure": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tool_rejected": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "api_error",
+        "api_retries_exhausted",
+        "internal_error",
+        "tool_failure",
+        "tool_rejected"
+      ],
+      "additionalProperties": false
     },
     "totals": {
       "type": "object",
@@ -173,11 +221,15 @@
         "additionalProperties": false
       }
     },
-    "raw_keys": {
-      "type": "array",
-      "items": {
-        "type": "string"
-      }
+    "entry_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "raw_key_count": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "updated_at": {
       "type": "string",
@@ -195,11 +247,15 @@
     "started_at",
     "last_seen_at",
     "prompt_count",
+    "command_count",
+    "turn_count",
     "tool_call_count",
     "error_count",
+    "errors",
     "totals",
     "by_model",
-    "raw_keys",
+    "entry_count",
+    "raw_key_count",
     "updated_at"
   ],
   "additionalProperties": false

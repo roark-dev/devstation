@@ -16,6 +16,8 @@ import type {
   WorktreeDetail,
 } from "./api.ts";
 import type {
+  AgentInsightsInput,
+  AgentInsightsOutput,
   TelemetryGetInput,
   TelemetryGetOutput,
   TelemetryListInput,
@@ -167,6 +169,7 @@ export interface ReadPathModule {
   get(input: TelemetryGetInput): Promise<TelemetryGetOutput>;
   search(input: TelemetrySearchInput): Promise<TelemetrySearchOutput>;
   spend(input: TokenSpendInput): Promise<TokenSpendOutput>;
+  insights(input: AgentInsightsInput): Promise<AgentInsightsOutput>;
   /** One indexer pass from the checkpoint. */
   indexOnce(): Promise<{ objects_read: number }>;
   rebuildIndex(): Promise<z.infer<typeof IndexRebuildResponseSchema>>;

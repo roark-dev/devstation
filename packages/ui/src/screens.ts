@@ -9,7 +9,7 @@ import type {
   Overview,
   RequestListItem,
   SessionListItem,
-  SessionSummary,
+  SessionView,
   TimelineEntry,
   TokenSpendOutput,
   SettingPath,
@@ -28,7 +28,7 @@ export type ScreenData =
   | { screen: "overview"; overview: Overview }
   | { screen: "worktree"; detail: WorktreeDetail; sessions: SessionListItem[]; requests: RequestListItem[] }
   | { screen: "sessions"; items: SessionListItem[] }
-  | { screen: "session"; id: string; summary: SessionSummary | null; timeline: TimelineEntry[] }
+  | { screen: "session"; id: string; summary: SessionView | null; timeline: TimelineEntry[] }
   | { screen: "appLogs"; items: RequestListItem[] }
   | { screen: "trace"; id: string; canonical: RequestListItem[]; spans: SpanSummary[]; timeline: TimelineEntry[] }
   | { screen: "spend"; from: string; byDay: TokenSpendOutput; byTool: TokenSpendOutput; byModel: TokenSpendOutput; byWorktree: TokenSpendOutput }

@@ -1,0 +1,199 @@
+{
+  "tool": "claude-code",
+  "session_id": "e6a551c0-feac-4778-9ffa-e98f64eec6c2",
+  "service_name": "claude-code",
+  "worktree": "fixture-main-e205",
+  "repo": "fixture",
+  "started_at": "2026-12-18T04:14:58.363Z",
+  "last_seen_at": "2026-12-18T04:15:00.938Z",
+  "duration_ms": 2575,
+  "prompt_count": 1,
+  "command_count": 0,
+  "turn_count": 1,
+  "tool_call_count": 1,
+  "error_count": 0,
+  "totals": {
+    "requests": 2,
+    "input_tokens": 4,
+    "output_tokens": 90,
+    "cache_read_tokens": 32099,
+    "cache_write_tokens": 8174,
+    "reasoning_tokens": 0,
+    "tool_tokens": 0,
+    "cost_usd": 0.00200119
+  },
+  "by_model": {
+    "claude-haiku-5-5": {
+      "requests": 2,
+      "input_tokens": 4,
+      "output_tokens": 90,
+      "cache_read_tokens": 32099,
+      "cache_write_tokens": 8174,
+      "reasoning_tokens": 0,
+      "tool_tokens": 0,
+      "cost_usd": 0.00200119
+    }
+  },
+  "insights": {
+    "cost_split": {
+      "main": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "cost_usd": 0
+      },
+      "subagent": {
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "cost_usd": 0
+      },
+      "side": {
+        "requests": 2,
+        "input_tokens": 4,
+        "output_tokens": 90,
+        "cache_read_tokens": 32099,
+        "cache_write_tokens": 8174,
+        "cost_usd": 0.00200119
+      }
+    },
+    "top_sources": [
+      {
+        "source": "sdk",
+        "category": "side",
+        "requests": 2,
+        "input_tokens": 4,
+        "output_tokens": 90,
+        "cache_read_tokens": 32099,
+        "cache_write_tokens": 8174,
+        "cost_usd": 0.00200119
+      }
+    ],
+    "subagents": {
+      "completed": 0,
+      "by_type": []
+    },
+    "cache": {
+      "hit_rate": 0.797,
+      "read_tokens": 32099,
+      "write_tokens": 8174,
+      "write_5m_tokens": 0,
+      "write_1h_tokens": 8174,
+      "outcomes": {
+        "cold": 1,
+        "hit": 1
+      },
+      "miss_causes": {}
+    },
+    "latency": {
+      "ttft_ms": {
+        "count": 2,
+        "p50": 593,
+        "p90": 601,
+        "p99": 601,
+        "mean": 588,
+        "max": 601
+      },
+      "api_ms": {
+        "count": 2,
+        "p50": 593,
+        "p90": 814,
+        "p99": 814,
+        "mean": 696,
+        "max": 814
+      },
+      "turn_ttft_ms": {
+        "count": 0,
+        "p50": null,
+        "p90": null,
+        "p99": null,
+        "mean": null,
+        "max": null
+      },
+      "time_ms": {
+        "api": 1392,
+        "tool": 884,
+        "blocked_on_user": 1,
+        "interaction": 2299,
+        "receive_wait": 0
+      },
+      "slowest_tools": [
+        {
+          "tool": "Bash",
+          "calls": 1,
+          "total_ms": 884,
+          "p90_ms": 884,
+          "max_ms": 884
+        }
+      ]
+    },
+    "quality": {
+      "error_count": 0,
+      "errors": {
+        "api_error": 0,
+        "api_retries_exhausted": 0,
+        "internal_error": 0,
+        "tool_failure": 0,
+        "tool_rejected": 0
+      },
+      "tool_calls": 1,
+      "tool_failure_rate": 0,
+      "retries_exhausted_attempts": 0,
+      "retries_exhausted_ms": 0,
+      "max_tokens_stops": 0,
+      "compactions": {
+        "count": 0,
+        "auto": 0,
+        "manual": 0,
+        "pre_tokens": 0,
+        "post_tokens": 0,
+        "duration_ms": 0
+      },
+      "tools": [
+        {
+          "tool": "Bash",
+          "calls": 1,
+          "failures": 0,
+          "rejections": 0,
+          "failure_rate": 0
+        }
+      ]
+    }
+  },
+  "turns": {
+    "count": 1,
+    "top": [
+      {
+        "turn_id": "920fa749-3dc8-4b4d-9338-292fb2c45c71",
+        "started_at": "2026-12-18T04:14:58.654Z",
+        "duration_ms": 2281,
+        "prompts": 1,
+        "tool_calls": 1,
+        "errors": 0,
+        "totals": {
+          "requests": 2,
+          "input_tokens": 4,
+          "output_tokens": 90,
+          "cache_read_tokens": 32099,
+          "cache_write_tokens": 8174,
+          "reasoning_tokens": 0,
+          "tool_tokens": 0,
+          "cost_usd": 0.00200119
+        }
+      }
+    ]
+  },
+  "raw_keys": [
+    "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000001.json.gz",
+    "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000002.json.gz",
+    "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000003.json.gz",
+    "agent/claude-code/traces/2026/12/18/04/traces_1a2874e8600000004.json.gz",
+    "agent/claude-code/traces/2026/12/18/04/traces_1a2874e8600000005.json.gz"
+  ],
+  "raw_keys_total": 5,
+  "raw_keys_truncated": false
+}

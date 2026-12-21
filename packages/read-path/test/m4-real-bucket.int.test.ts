@@ -15,7 +15,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
-import { ConfigSchema, IMAGES, TokenSpendOutputSchema, TelemetryListOutputSchema, defaultConfig, type DevstationConfig } from "@devstation/contracts";
+import { AgentInsightsOutputSchema, ConfigSchema, IMAGES, TokenSpendOutputSchema, TelemetryListOutputSchema, defaultConfig, type DevstationConfig } from "@devstation/contracts";
 import { expectedCounts, fixtureObjects } from "@devstation/contracts/fixtures";
 import { S3Store } from "@devstation/store";
 import { createReadPathModule, type ReadPath } from "../src/module.ts";
@@ -142,7 +142,7 @@ describe("M4 against a real S3 bucket (RustFS)", () => {
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(PKG_DIR, "src", "stdio.ts")], env, cwd: PKG_DIR, stderr: "ignore" }));
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name).toSorted()).toEqual(["telemetry_get", "telemetry_list", "telemetry_search", "token_spend"]);
+      expect(tools.map((t) => t.name).toSorted()).toEqual(["agent_insights", "telemetry_get", "telemetry_list", "telemetry_search", "token_spend"]);
       const spend = await client.callTool({ name: "token_spend", arguments: { group_by: "tool", ...WINDOW } });
       expect(spend.isError ?? false).toBe(false);
       const out = TokenSpendOutputSchema.parse(spend.structuredContent);
@@ -151,6 +151,14 @@ describe("M4 against a real S3 bucket (RustFS)", () => {
       const items = TelemetryListOutputSchema.parse(list.structuredContent).items;
       expect(items.map((i) => ("session_id" in i ? i.session_id : "")).toSorted()).toEqual([CLAUDE_SESSION, "01a2875c-bfa6-7751-859e-61812950c835"].toSorted());
       expect(Buffer.byteLength(JSON.stringify(list))).toBeLessThanOrEqual(config.mcp.response_cap_bytes);
+      const insights = await client.callTool({ name: "agent_insights", arguments: { group_by: "tool", ...WINDOW } });
+      expect(insights.isError ?? false).toBe(false);
+      const ins = AgentInsightsOutputSchema.parse(insights.structuredContent);
+      expect(ins.overall.totals.cost_usd).toBeCloseTo(out.totals.cost_usd, 12);
+      expect(Buffer.byteLength(JSON.stringify(insights))).toBeLessThanOrEqual(config.mcp.response_cap_bytes);
+      const summary = await client.callTool({ name: "telemetry_get", arguments: { kind: "agent", id: CLAUDE_SESSION } });
+      expect(summary.isError ?? false).toBe(false);
+      expect(Buffer.byteLength(JSON.stringify(summary))).toBeLessThanOrEqual(config.mcp.response_cap_bytes);
     } finally {
       await client.close();
     }

@@ -7,6 +7,9 @@
 import { z } from "zod";
 import { AGENT_TOOLS, DEFAULT_AGENT_PATTERNS, DEFAULT_BUCKET } from "./keys.ts";
 
+/** Smallest allowed `mcp.response_cap_bytes`. */
+export const MIN_RESPONSE_CAP_BYTES = 8 * 1024;
+
 const port = z.number().int().min(1).max(65535);
 
 function compileRegex(s: string): RegExp | null {
@@ -121,7 +124,8 @@ export const ConfigSchema = z
       .prefault({}),
     mcp: z
       .object({
-        response_cap_bytes: z.number().int().positive().default(50 * 1024),
+        /** At least 8 KB: a compact session summary with insights must fit, twice, in one MCP result. */
+        response_cap_bytes: z.number().int().min(MIN_RESPONSE_CAP_BYTES).default(50 * 1024),
         default_window_hours: z.number().positive().default(24),
         max_search_window_days: z.number().positive().default(7),
       })

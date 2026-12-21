@@ -56,6 +56,7 @@ export function stubReadPath(): ReadPathModule {
     get: () => reject("read_path.get"),
     search: () => reject("read_path.search"),
     spend: () => reject("read_path.spend"),
+    insights: () => reject("read_path.insights"),
     indexOnce: () => reject("read_path.indexOnce"),
     rebuildIndex: () => reject("read_path.rebuildIndex"),
     accountStorage: () => reject("read_path.accountStorage"),

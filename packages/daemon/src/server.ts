@@ -109,6 +109,7 @@ export function handlers(d: ServerDeps): Record<RouteName, Handler> {
     telemetryGet: (_p, b) => readPath.get(parse(R.telemetryGet.request, b)),
     telemetrySearch: (_p, b) => readPath.search(parse(R.telemetrySearch.request, b)),
     tokenSpend: (_p, b) => readPath.spend(parse(R.tokenSpend.request, b)),
+    agentInsights: (_p, b) => readPath.insights(parse(R.agentInsights.request, b)),
     indexRebuild: () => readPath.rebuildIndex(),
     storage: () => views.storage(),
     system: async () => ({

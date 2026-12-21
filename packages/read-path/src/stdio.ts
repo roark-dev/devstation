@@ -3,7 +3,7 @@
  *
  *   node packages/read-path/src/stdio.ts
  *
- * Read-only: it serves the four tools over the bucket and never indexes. Store settings come from
+ * Read-only: it serves the MCP tools over the bucket and never indexes. Store settings come from
  * `$DEVSTATION_HOME/config.json` (default `~/.devstation`), overridable per variable:
  * `DEVSTATION_STORE_ENDPOINT` (`none` = AWS S3 with default SDK resolution), `DEVSTATION_STORE_BUCKET`,
  * `DEVSTATION_STORE_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`. Logs go to stderr.

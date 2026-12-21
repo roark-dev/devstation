@@ -27,6 +27,7 @@ import {
   RegistrySchema,
   ROUTES,
   SessionSummarySchema,
+  SessionViewSchema,
   SpendRollupSchema,
   UI_PATHS,
   defaultConfig,
@@ -45,6 +46,7 @@ import {
   type ServiceCheck,
   type SessionListItem,
   type SessionSummary,
+  type SessionView,
   type SpendRollup,
   type StoragePanel,
   type TimelineEntry,
@@ -144,7 +146,38 @@ function lastTelemetry(r: WorktreeRow): Record<string, string | null> {
   return Object.fromEntries(r.services.map((s) => [s.name, s.last_telemetry_at]));
 }
 
-function sessionItem(s: SessionSummary): SessionListItem {
+/** A mock session: its index summary, the compact view telemetry_get returns, and its raw keys. */
+interface MockSession extends SessionSummary {
+  raw_keys: string[];
+  view: SessionView;
+}
+
+/** A session view of `s` with the insights of `like` (the mock has one worked example). */
+function viewOf(s: SessionSummary, like: SessionView, rawKeys: readonly string[]): SessionView {
+  return {
+    ...like,
+    tool: s.tool,
+    session_id: s.session_id,
+    service_name: s.service_name,
+    worktree: s.worktree,
+    repo: s.repo,
+    started_at: s.started_at,
+    last_seen_at: s.last_seen_at,
+    duration_ms: new Date(s.last_seen_at).getTime() - new Date(s.started_at).getTime(),
+    prompt_count: s.prompt_count,
+    command_count: s.command_count,
+    turn_count: s.turn_count,
+    tool_call_count: s.tool_call_count,
+    error_count: s.error_count,
+    totals: s.totals,
+    by_model: s.by_model,
+    raw_keys: rawKeys.slice(0, 20),
+    raw_keys_total: rawKeys.length,
+    raw_keys_truncated: rawKeys.length > 20,
+  };
+}
+
+function sessionItem(s: MockSession, from: string, to: string): SessionListItem {
   return {
     session_id: s.session_id,
     tool: s.tool,
@@ -158,6 +191,7 @@ function sessionItem(s: SessionSummary): SessionListItem {
     error_count: s.error_count,
     models: Object.keys(s.by_model),
     totals: s.totals,
+    window: { from, to, prompt_count: s.prompt_count, tool_call_count: s.tool_call_count, error_count: s.error_count, totals: s.totals },
     source_keys: s.raw_keys,
   };
 }
@@ -218,14 +252,17 @@ export async function createMock(opts: MockOptions = {}) {
   ];
   for (const o of objects) await store.put(o.key, o.body);
 
-  const claude = SessionSummarySchema.parse(rebaseTimes(readExample("session-summary.json"), shift));
+  const claudeSummary = SessionSummarySchema.parse(rebaseTimes(readExample("session-summary.json"), shift));
+  const exampleView = SessionViewSchema.parse(rebaseTimes(readExample("session-view.json"), shift));
   const rollup = SpendRollupSchema.parse(rebaseTimes(readExample("spend-rollup.json"), shift));
   const keysUnder = async (prefix: string): Promise<string[]> => (await store.list(prefix)).map((o) => o.key);
-  claude.raw_keys = await keysUnder("agent/claude-code/");
+  const claudeKeys = await keysUnder("agent/claude-code/");
+  const claude: MockSession = { ...claudeSummary, raw_keys: claudeKeys, view: viewOf(claudeSummary, exampleView, claudeKeys) };
   const codexRow = rollup.rows.find((r) => r.tool === "codex");
   if (codexRow === undefined) throw new Error("spend example lacks a codex row");
-  const codex: SessionSummary = {
-    schema_version: 1,
+  const codexKeys = await keysUnder("agent/codex/");
+  const codexSummary: SessionSummary = {
+    schema_version: 2,
     tool: "codex",
     session_id: codexRow.session_id,
     service_name: "codex_exec",
@@ -234,18 +271,23 @@ export async function createMock(opts: MockOptions = {}) {
     started_at: at("2026-12-18T04:15:30.000Z"),
     last_seen_at: at("2026-12-18T04:15:38.000Z"),
     prompt_count: 1,
+    command_count: 0,
+    turn_count: 1,
     tool_call_count: 0,
     error_count: 0,
+    errors: { api_error: 0, api_retries_exhausted: 0, internal_error: 0, tool_failure: 0, tool_rejected: 0 },
     totals: totalsOf(codexRow),
     by_model: { [codexRow.model]: totalsOf(codexRow) },
-    raw_keys: await keysUnder("agent/codex/"),
+    entry_count: codexKeys.length,
+    raw_key_count: codexKeys.length,
     updated_at: at("2026-12-18T04:16:00.000Z"),
   };
-  const sessions: SessionSummary[] = [claude, codex];
+  const codex: MockSession = { ...codexSummary, raw_keys: codexKeys, view: viewOf(codexSummary, exampleView, codexKeys) };
+  const sessions: MockSession[] = [claude, codex];
   const rollups: SpendRollup[] = [rollup];
 
-  await store.put(sessionSummaryKey(new Date(claude.started_at), claude.tool, claude.session_id), JSON.stringify(claude));
-  await store.put(sessionSummaryKey(new Date(codex.started_at), codex.tool, codex.session_id), JSON.stringify(codex));
+  await store.put(sessionSummaryKey(new Date(claude.started_at), claude.tool, claude.session_id), JSON.stringify(claudeSummary));
+  await store.put(sessionSummaryKey(new Date(codex.started_at), codex.tool, codex.session_id), JSON.stringify(codexSummary));
   await store.put(spendRollupKey(new Date(`${rollup.date}T00:00:00Z`)), JSON.stringify(rollup));
   await store.put(CHECKPOINT_KEY, JSON.stringify(rebaseTimes(readExample("checkpoint.json"), shift)));
 
@@ -273,7 +315,7 @@ export async function createMock(opts: MockOptions = {}) {
     request("/hello", "661b04f7390fd80b06b58482889e2f47", 200, "2026-12-18T04:15:58.000Z", null),
   ];
 
-  const agentTimeline = (s: SessionSummary): TimelineEntry[] => {
+  const agentTimeline = (s: MockSession): TimelineEntry[] => {
     const model = Object.keys(s.by_model)[0] ?? null;
     const key = s.raw_keys[0] ?? "";
     const t0 = new Date(s.started_at).getTime();
@@ -576,7 +618,7 @@ export async function createMock(opts: MockOptions = {}) {
           .filter((s) => q.status === undefined || (q.status === "error") === s.error_count > 0)
           .toSorted((a, b2) => b2.started_at.localeCompare(a.started_at))
           .slice(0, q.limit)
-          .map(sessionItem);
+          .map((s) => sessionItem(s, q.from ?? iso(new Date(now.getTime() - DAY_MS)), q.to ?? iso(now)));
         return Promise.resolve({ kind: "agent", items, next_cursor: null });
       }
       const items = requests
@@ -590,7 +632,7 @@ export async function createMock(opts: MockOptions = {}) {
       if (q.kind === "agent") {
         const s = sessions.find((x) => x.session_id === q.id);
         if (s === undefined) return Promise.reject(new NotFoundError(`no session ${q.id}`));
-        if (q.view === "summary") return Promise.resolve({ view: "summary", kind: "agent", session: s, canonical: [], spans: [], source_keys: s.raw_keys });
+        if (q.view === "summary") return Promise.resolve({ view: "summary", kind: "agent", session: s.view, canonical: [], spans: [], source_keys: s.raw_keys });
         if (q.view === "timeline") return Promise.resolve({ view: "timeline", kind: "agent", id: q.id, entries: agentTimeline(s), next_cursor: null });
         return Promise.resolve({ view: "raw", kind: "agent", id: q.id, records: [], next_cursor: null });
       }
@@ -634,7 +676,9 @@ export async function createMock(opts: MockOptions = {}) {
             .filter((r) => needle === "" || `${r.unit_name} ${r.error_message ?? ""}`.toLowerCase().includes(needle))
             .map((r) => ({ source_key: r.source_keys[0] ?? "", signal: "logs", at: r.at, kind: "app", worktree: r.worktree, service: r.service, tool: null, trace_id: r.trace_id, session_id: null, name: "canonical", snippet: r.error_message ?? r.unit_name, attributes: r.attributes }))
         : [];
-      return Promise.resolve({ matches: matches.slice(0, q.limit), scanned_objects: objects.length, truncated: false });
+      const to = q.to ?? iso(now);
+      const from = q.from ?? iso(new Date(new Date(to).getTime() - DAY_MS));
+      return Promise.resolve({ matches: matches.slice(0, q.limit), scanned_objects: objects.length, next_cursor: null, scan_capped: false, window_capped: false, from, to, truncated: false });
     },
     tokenSpend: (_p, b) => {
       const q = R.tokenSpend.request.parse(b);
@@ -659,6 +703,40 @@ export async function createMock(opts: MockOptions = {}) {
         }),
         totals: sumTotals(rows),
         source_keys: rollups.map((r) => spendRollupKey(new Date(`${r.date}T00:00:00Z`))),
+      });
+    },
+    agentInsights: (_p, b) => {
+      const q = R.agentInsights.request.parse(b);
+      const to = q.to ?? iso(now);
+      const from = q.from ?? iso(new Date(new Date(to).getTime() - 7 * DAY_MS));
+      const picked = sessions.filter((s) => (q.tool === undefined || s.tool === q.tool) && (q.worktree === undefined || s.worktree === q.worktree) && (q.session === undefined || s.session_id === q.session));
+      const keyOf = (s: MockSession): string =>
+        q.group_by === "session" ? s.session_id : q.group_by === "tool" ? s.tool : q.group_by === "worktree" ? (s.worktree ?? "(none)") : s.started_at.slice(0, 10);
+      const totals = sumTotals(picked.map((s) => s.totals));
+      const rows = picked.map((s) => ({
+        key: keyOf(s),
+        sessions: 1,
+        prompts: s.prompt_count,
+        tool_calls: s.tool_call_count,
+        error_count: s.error_count,
+        totals: s.totals,
+        cost_main_usd: s.totals.cost_usd,
+        cost_subagent_usd: 0,
+        cost_side_usd: 0,
+        cache_hit_rate: s.view.insights.cache.hit_rate,
+        ttft_p50_ms: s.view.insights.latency.ttft_ms.p50,
+        ttft_p90_ms: s.view.insights.latency.ttft_ms.p90,
+        tool_failure_rate: s.view.insights.quality.tool_failure_rate,
+        tool_rejections: s.view.insights.quality.errors.tool_rejected,
+        compactions: s.view.insights.quality.compactions.count,
+      }));
+      return Promise.resolve({
+        group_by: q.group_by,
+        from,
+        to,
+        overall: { sessions: picked.length, prompts: picked.reduce((n, s) => n + s.prompt_count, 0), totals, turns: { count: picked.length, cost_p50_usd: null, cost_p90_usd: null, cost_max_usd: null }, insights: exampleView.insights },
+        rows: rows.slice(0, q.limit),
+        next_cursor: null,
       });
     },
     indexRebuild: () => Promise.resolve({ objects_read: objects.length, sessions_written: sessions.length, rollups_written: rollups.length, duration_ms: 12 }),

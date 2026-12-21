@@ -28,6 +28,8 @@ export function buildSchemas(): Record<string, unknown> {
     "session-summary.schema.json": one(c.SessionSummarySchema, "output", "index/agent/... session summary"),
     "spend-rollup.schema.json": one(c.SpendRollupSchema, "output", "index/spend/... daily rollup"),
     "checkpoint.schema.json": one(c.CheckpointSchema, "output", "index/_checkpoint.json"),
+    "session-detail.schema.json": one(c.SessionDetailSchema, "output", "index/session/<tool>/<session>.json session detail"),
+    "trace-map.schema.json": one(c.TraceMapSchema, "output", "index/_traces.json"),
     "storage-snapshot.schema.json": one(c.StorageSnapshotSchema, "output", "index/storage/... snapshot"),
     "normalized-token-row.schema.json": one(c.NormalizedTokenRowSchema, "output", "Normalized token row"),
     "reaper-log-entry.schema.json": one(c.ReaperLogEntrySchema, "output", "reaper.log line"),

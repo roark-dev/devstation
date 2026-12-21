@@ -1,5 +1,5 @@
 /**
- * MCP server (DESIGN.md "MCP server", "Transport and deployment"): the four read-only tools of
+ * MCP server (DESIGN.md "MCP server", "Transport and deployment"): the read-only tools of
  * `MCP_TOOLS`, served over streamable HTTP (`mcpHandler`) and stdio (`stdio.ts`), built on the
  * official TypeScript SDK v2 (`@modelcontextprotocol/server`).
  *
@@ -13,6 +13,7 @@ import { MCP_SERVER_NAME, MCP_TOOLS, NotFoundError, type Logger } from "@devstat
 import { z } from "zod";
 import { jsonBytes } from "./cap.ts";
 import type { Queries } from "./queries.ts";
+import { IndexOutdatedError } from "./store-json.ts";
 
 export const SERVER_VERSION = "0.1.0";
 /** Room for the JSON-RPC envelope around a tool result. */
@@ -39,14 +40,14 @@ async function guarded(log: Logger, tool: string, fn: () => Promise<CallToolResu
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof NotFoundError) return toolError(err.message);
+    if (err instanceof NotFoundError || err instanceof IndexOutdatedError) return toolError(err.message);
     if (err instanceof z.ZodError) return toolError(`invalid input: ${err.issues.map((i) => i.message).join("; ")}`);
     log.error("mcp tool failed", { tool, error: String(err) });
     return toolError(`${tool} failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
-/** A fresh McpServer with the four tools registered (one per request or connection). */
+/** A fresh McpServer with the tools registered (one per request or connection). */
 export function buildMcpServer(queries: Queries, cap: number, log: Logger): McpServer {
   const server = new McpServer({ name: MCP_SERVER_NAME, version: SERVER_VERSION });
   const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -70,6 +71,11 @@ export function buildMcpServer(queries: Queries, cap: number, log: Logger): McpS
     "token_spend",
     { description: t.token_spend.description, inputSchema: t.token_spend.input, outputSchema: t.token_spend.output, annotations },
     (input) => guarded(log, "token_spend", () => cappedResult(cap, (c) => queries.spend(input, c))),
+  );
+  server.registerTool(
+    "agent_insights",
+    { description: t.agent_insights.description, inputSchema: t.agent_insights.input, outputSchema: t.agent_insights.output, annotations },
+    (input) => guarded(log, "agent_insights", () => cappedResult(cap, (c) => queries.insights(input, c))),
   );
   return server;
 }

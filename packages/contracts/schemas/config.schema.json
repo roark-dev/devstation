@@ -318,7 +318,7 @@
         "response_cap_bytes": {
           "default": 51200,
           "type": "integer",
-          "exclusiveMinimum": 0,
+          "minimum": 8192,
           "maximum": 9007199254740991
         },
         "default_window_hours": {

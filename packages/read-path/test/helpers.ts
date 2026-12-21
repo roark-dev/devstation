@@ -52,10 +52,10 @@ export async function putAll(store: StoreClient, objs: readonly { key: string; b
   for (const o of objs) await store.put(o.key, o.body);
 }
 
-/** Every summary and rollup under index/, parsed, without the `updated_at` timestamps. */
+/** Every summary, detail, rollup and the trace map under index/, parsed, without the `updated_at` timestamps. */
 export async function indexSnapshot(store: StoreClient): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
-  for (const prefix of ["index/agent/", "index/spend/"]) {
+  for (const prefix of ["index/agent/", "index/spend/", "index/session/", "index/_traces.json"]) {
     for (const o of await store.list(prefix)) {
       const bytes = await store.get(o.key);
       if (bytes === null) continue;
@@ -207,4 +207,110 @@ export function synthObject(calls: readonly SynthCall[], writeAt: number, file: 
     ],
   };
   return { key: `agent/${tool}/logs/${hourPartition(new Date(writeAt))}/${file}.json.gz`, body: zlib.gzipSync(JSON.stringify(json)) };
+}
+
+// ---------------------------------------------------------------- generic synthetic records
+
+export type AttrValue = string | number | boolean;
+
+function anyValue(v: AttrValue): Record<string, unknown> {
+  if (typeof v === "boolean") return { boolValue: v };
+  if (typeof v === "number") return Number.isInteger(v) ? { intValue: String(v) } : { doubleValue: v };
+  return { stringValue: v };
+}
+
+function attrs(a: Record<string, AttrValue>): { key: string; value: Record<string, unknown> }[] {
+  return Object.entries(a).map(([key, v]) => ({ key, value: anyValue(v) }));
+}
+
+const SERVICE: Record<"claude-code" | "codex", string> = { "claude-code": "claude-code", codex: "codex_exec" };
+
+export interface SynthLog {
+  at: number;
+  attrs: Record<string, AttrValue>;
+  traceId?: string;
+}
+
+/** One gzipped OTLP logs object of `tool` with the given records. */
+export function logsObject(tool: "claude-code" | "codex", records: readonly SynthLog[], writeAt: number, file: string): { key: string; body: Uint8Array } {
+  const json = {
+    resourceLogs: [
+      {
+        resource: { attributes: attrs({ "service.name": SERVICE[tool] }) },
+        scopeLogs: [
+          {
+            scope: { name: "synthetic" },
+            logRecords: records.map((r) => ({
+              timeUnixNano: `${BigInt(r.at) * 1_000_000n}`,
+              ...(r.traceId === undefined ? {} : { traceId: r.traceId }),
+              attributes: attrs(r.attrs),
+            })),
+          },
+        ],
+      },
+    ],
+  };
+  return { key: `agent/${tool}/logs/${hourPartition(new Date(writeAt))}/${file}.json.gz`, body: zlib.gzipSync(JSON.stringify(json)) };
+}
+
+export interface SynthSpan {
+  name: string;
+  start: number;
+  end: number;
+  traceId: string;
+  spanId: string;
+  attrs?: Record<string, AttrValue>;
+}
+
+/** One gzipped OTLP traces object of `tool` with the given spans. */
+export function tracesObject(tool: "claude-code" | "codex", spans: readonly SynthSpan[], writeAt: number, file: string): { key: string; body: Uint8Array } {
+  const json = {
+    resourceSpans: [
+      {
+        resource: { attributes: attrs({ "service.name": SERVICE[tool] }) },
+        scopeSpans: [
+          {
+            scope: { name: "synthetic" },
+            spans: spans.map((s) => ({
+              traceId: s.traceId,
+              spanId: s.spanId,
+              name: s.name,
+              kind: 1,
+              startTimeUnixNano: `${BigInt(s.start) * 1_000_000n}`,
+              endTimeUnixNano: `${BigInt(s.end) * 1_000_000n}`,
+              attributes: attrs(s.attrs ?? {}),
+            })),
+          },
+        ],
+      },
+    ],
+  };
+  return { key: `agent/${tool}/traces/${hourPartition(new Date(writeAt))}/${file}.json.gz`, body: zlib.gzipSync(JSON.stringify(json)) };
+}
+
+/** A Claude Code api_request record. */
+export function claudeRequest(session: string, at: number, o: { model?: string; input?: number; output?: number; cacheRead?: number; cacheWrite?: number; cost?: number; source?: string; promptId?: string; ttft?: number; duration?: number; extra?: Record<string, AttrValue> } = {}): SynthLog {
+  return {
+    at,
+    attrs: {
+      "session.id": session,
+      "event.name": "api_request",
+      model: o.model ?? "claude-opus-5-5",
+      input_tokens: o.input ?? 10,
+      output_tokens: o.output ?? 5,
+      cache_read_tokens: o.cacheRead ?? 0,
+      cache_creation_tokens: o.cacheWrite ?? 0,
+      cost_usd: o.cost ?? 0.001,
+      duration_ms: o.duration ?? 1000,
+      ...(o.source === undefined ? {} : { query_source: o.source }),
+      ...(o.promptId === undefined ? {} : { "prompt.id": o.promptId }),
+      ...(o.ttft === undefined ? {} : { ttft_ms: o.ttft }),
+      ...o.extra,
+    },
+  };
+}
+
+/** A Claude Code event of any name with extra attributes. */
+export function claudeEvent(session: string, at: number, event: string, extra: Record<string, AttrValue> = {}): SynthLog {
+  return { at, attrs: { "session.id": session, "event.name": event, ...extra } };
 }

@@ -5,8 +5,10 @@ import * as fc from "fast-check";
 import {
   CHECKPOINT_KEY,
   CheckpointSchema,
+  SessionDetailSchema,
   SessionSummarySchema,
   SpendRollupSchema,
+  sessionDetailKey,
   sessionSummaryKey,
   spendRollupKey,
   type StoreClient,
@@ -20,6 +22,10 @@ const WRITE_AT = new Date("2026-12-18T04:00:00Z");
 const SETTLE = 60_000;
 const CLAUDE_SESSION = "e6a551c0-feac-4778-9ffa-e98f64eec6c2";
 const CODEX_SESSION = "01a2875c-bfa6-7751-859e-61812950c835";
+
+function example(file: string): unknown {
+  return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "contracts", "examples", file), "utf8"));
+}
 
 function fixtures() {
   return fixtureObjects({ at: WRITE_AT });
@@ -70,10 +76,13 @@ describe("indexer over the recorded fixtures", () => {
       tool_tokens: 0,
       cost_usd: e["claude-code"].cost_usd,
     });
-    // raw_keys: the logs and traces objects that hold this session, sorted.
-    expect(claude?.raw_keys.length).toBeGreaterThan(1);
-    expect(claude?.raw_keys).toEqual(claude?.raw_keys.toSorted());
-    expect(claude?.raw_keys.some((k) => k.includes("/traces/"))).toBe(true);
+    // The detail's entries: the logs and traces objects that hold this session, sorted.
+    const detail = await getJson(store, sessionDetailKey("claude-code", CLAUDE_SESSION), SessionDetailSchema);
+    const keys = detail?.entries.map((x) => x.k) ?? [];
+    expect(keys.length).toBeGreaterThan(1);
+    expect(keys).toEqual(keys.toSorted());
+    expect(keys.some((k) => k.includes("/traces/"))).toBe(true);
+    expect(claude?.entry_count).toBe(detail?.entries.length);
 
     const codexKeys = (await store.list("index/agent/")).map((o) => o.key).filter((k) => k.includes("/codex/"));
     expect(codexKeys).toHaveLength(1);
@@ -95,9 +104,19 @@ describe("indexer over the recorded fixtures", () => {
     clock.advance(SETTLE);
     await newIndexer(store, clock).indexOnce();
     const rollup = await getJson(store, spendRollupKey(new Date("2026-12-18T00:00:00Z")), SpendRollupSchema);
-    const file = path.join(import.meta.dirname, "..", "..", "contracts", "examples", "spend-rollup.json");
-    const example = SpendRollupSchema.parse(JSON.parse(fs.readFileSync(file, "utf8")));
-    expect({ ...rollup, updated_at: null }).toEqual({ ...example, updated_at: null });
+    expect({ ...rollup, updated_at: null }).toEqual({ ...SpendRollupSchema.parse(example("spend-rollup.json")), updated_at: null });
+  });
+
+  it("the session summary and detail equal the contract examples (except updated_at)", async () => {
+    const clock = new FixedClock("2026-12-18T05:00:00Z");
+    const store = memStore(clock);
+    await putAll(store, fixtures());
+    clock.advance(SETTLE);
+    await newIndexer(store, clock).indexOnce();
+    const summary = await getJson(store, sessionSummaryKey(new Date("2026-12-18T04:14:58Z"), "claude-code", CLAUDE_SESSION), SessionSummarySchema);
+    const detail = await getJson(store, sessionDetailKey("claude-code", CLAUDE_SESSION), SessionDetailSchema);
+    expect({ ...summary, updated_at: null }).toEqual({ ...SessionSummarySchema.parse(example("session-summary.json")), updated_at: null });
+    expect({ ...detail, updated_at: null }).toEqual({ ...SessionDetailSchema.parse(example("session-detail.json")), updated_at: null });
   });
 
   it("re-indexing, a lost checkpoint and a rebuild never double count", async () => {
@@ -321,7 +340,7 @@ describe("indexing invariants (property tests)", () => {
               fromRollups += r.input_tokens + r.output_tokens + r.cache_read_tokens;
               reqR += r.requests;
             }
-          } else {
+          } else if (k.startsWith("index/agent/")) {
             const s = SessionSummarySchema.omit({ updated_at: true }).parse(v);
             fromSummaries += s.totals.input_tokens + s.totals.output_tokens + s.totals.cache_read_tokens;
             reqS += s.totals.requests;

@@ -1,0 +1,190 @@
+{
+  "schema_version": 2,
+  "tool": "claude-code",
+  "session_id": "e6a551c0-feac-4778-9ffa-e98f64eec6c2",
+  "service_name": "claude-code",
+  "worktree": "fixture-main-e205",
+  "repo": "fixture",
+  "started_at": "2026-12-18T04:14:58.363Z",
+  "last_seen_at": "2026-12-18T04:15:00.938Z",
+  "entries": [
+    {
+      "k": "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000001.json.gz",
+      "t": null,
+      "n": 10,
+      "min": 1797567298363,
+      "max": 1797567298654
+    },
+    {
+      "k": "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000002.json.gz",
+      "t": null,
+      "n": 3,
+      "min": 1797567299469,
+      "max": 1797567300354
+    },
+    {
+      "k": "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000003.json.gz",
+      "t": null,
+      "n": 2,
+      "min": 1797567300935,
+      "max": 1797567300935
+    },
+    {
+      "k": "agent/claude-code/traces/2026/12/18/04/traces_1a2874e8600000004.json.gz",
+      "t": null,
+      "n": 4,
+      "min": 1797567298664,
+      "max": 1797567299469
+    },
+    {
+      "k": "agent/claude-code/traces/2026/12/18/04/traces_1a2874e8600000005.json.gz",
+      "t": null,
+      "n": 2,
+      "min": 1797567298639,
+      "max": 1797567300357
+    }
+  ],
+  "hours": {
+    "2026-12-18T04": {
+      "min_at": 1797567298363,
+      "max_at": 1797567300935,
+      "records": 21,
+      "by_model": {
+        "claude-haiku-5-5": {
+          "requests": 2,
+          "input_tokens": 4,
+          "output_tokens": 90,
+          "cache_read_tokens": 32099,
+          "cache_write_tokens": 8174,
+          "reasoning_tokens": 0,
+          "tool_tokens": 0,
+          "cost_usd": 0.00200119
+        }
+      },
+      "cost_source": {
+        "claude-haiku-5-5": "reported"
+      },
+      "by_source": {
+        "sdk": {
+          "requests": 2,
+          "input_tokens": 4,
+          "output_tokens": 90,
+          "cache_read_tokens": 32099,
+          "cache_write_tokens": 8174,
+          "reasoning_tokens": 0,
+          "tool_tokens": 0,
+          "cost_usd": 0.00200119
+        }
+      },
+      "by_model_worktree": {
+        "[\"claude-haiku-5-5\",\"fixture-main-e205\"]": {
+          "requests": 2,
+          "input_tokens": 4,
+          "output_tokens": 90,
+          "cache_read_tokens": 32099,
+          "cache_write_tokens": 8174,
+          "reasoning_tokens": 0,
+          "tool_tokens": 0,
+          "cost_usd": 0.00200119
+        }
+      },
+      "prompts": 1,
+      "commands": 0,
+      "tool_calls": 1,
+      "errors": {
+        "api_error": 0,
+        "api_retries_exhausted": 0,
+        "internal_error": 0,
+        "tool_failure": 0,
+        "tool_rejected": 0
+      },
+      "retry_attempts": 0,
+      "retry_ms": 0,
+      "max_tokens_stops": 0,
+      "compactions": {
+        "count": 0,
+        "auto": 0,
+        "manual": 0,
+        "pre_tokens": 0,
+        "post_tokens": 0,
+        "duration_ms": 0
+      },
+      "subagents": {},
+      "cache": {
+        "write_5m": 0,
+        "write_1h": 8174,
+        "outcomes": {
+          "cold": 1,
+          "hit": 1
+        },
+        "miss_causes": {}
+      },
+      "ttft_ms": {
+        "n": 2,
+        "sum": 1176,
+        "max": 601,
+        "b": {
+          "67": 1,
+          "68": 1
+        }
+      },
+      "api_ms": {
+        "n": 2,
+        "sum": 1392,
+        "max": 814,
+        "b": {
+          "67": 1,
+          "71": 1
+        }
+      },
+      "turn_ttft_ms": {
+        "n": 0,
+        "sum": 0,
+        "max": 0,
+        "b": {}
+      },
+      "time_ms": {
+        "api": 1392,
+        "tool": 884,
+        "blocked_on_user": 1,
+        "interaction": 2299,
+        "receive_wait": 0
+      },
+      "tools": {
+        "Bash": {
+          "calls": 1,
+          "failures": 0,
+          "rejections": 0,
+          "ms": {
+            "n": 1,
+            "sum": 884,
+            "max": 884,
+            "b": {
+              "72": 1
+            }
+          }
+        }
+      }
+    }
+  },
+  "turns": {
+    "920fa749-3dc8-4b4d-9338-292fb2c45c71": {
+      "first_at": 1797567298654,
+      "last_at": 1797567300935,
+      "prompts": 1,
+      "tool_calls": 1,
+      "errors": 0,
+      "totals": {
+        "requests": 2,
+        "input_tokens": 4,
+        "output_tokens": 90,
+        "cache_read_tokens": 32099,
+        "cache_write_tokens": 8174,
+        "reasoning_tokens": 0,
+        "tool_tokens": 0,
+        "cost_usd": 0.00200119
+      }
+    }
+  },
+  "updated_at": "2026-12-18T05:00:00.000Z"
+}

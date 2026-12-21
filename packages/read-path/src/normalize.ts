@@ -36,6 +36,29 @@ const CLAUDE = {
   response: "response",
   error: "error",
   toolInput: "tool_input",
+  promptId: "prompt.id",
+  querySource: "query_source",
+  commandName: "command_name",
+  ttft: "ttft_ms",
+  cacheWrite5m: "cache_creation_5m_tokens",
+  cacheWrite1h: "cache_creation_1h_tokens",
+  cacheOutcome: "cache_outcome",
+  cacheMissCause: "cache_miss_cause",
+  decision: "decision",
+  stopReason: "stop_reason",
+  totalAttempts: "total_attempts",
+  totalRetryMs: "total_retry_duration_ms",
+  compactTrigger: "trigger",
+  preTokens: "pre_tokens",
+  postTokens: "post_tokens",
+  agentType: "agent_type",
+  totalTokens: "total_tokens",
+  totalToolUses: "total_tool_uses",
+  spans: {
+    llmRequest: "claude_code.llm_request",
+    blockedOnUser: "claude_code.tool.blocked_on_user",
+    interaction: "claude_code.interaction",
+  },
   events: {
     user_prompt: "user_prompt",
     api_request: "api_request",
@@ -43,6 +66,10 @@ const CLAUDE = {
     tool_decision: "tool_decision",
     tool_result: "tool_result",
     assistant_response: "assistant_response",
+    api_retries_exhausted: "api_retries_exhausted",
+    internal_error: "internal_error",
+    compaction: "compaction",
+    subagent_completed: "subagent_completed",
   },
 } as const;
 
@@ -65,12 +92,20 @@ const CODEX = {
   prompt: "prompt",
   output_text: "output",
   error: "error.message",
+  ttft: "ttft_ms",
+  decision: "decision",
+  callId: "call_id",
+  /** Calls a code-mode `exec` makes itself carry `exec-…` call ids; model-issued calls carry `call_…`. */
+  nestedCallPrefix: "exec-",
+  turnIds: ["turn.id", "turn_id"],
+  receiveWait: "codex.response.receive_wait_ms",
   events: {
     user_prompt: "codex.user_prompt",
     sse_event: "codex.sse_event",
     api_request: "codex.api_request",
     tool_decision: "codex.tool_decision",
     tool_result: "codex.tool_result",
+    turn_ttft: "codex.turn_ttft",
   },
   completed: "response.completed",
   failed: "response.failed",
@@ -326,4 +361,152 @@ export function tokenRow(tool: AgentTool, rec: DecodedRecord, sourceKey: string)
     cost_usd: cost ?? 0,
     cost_source: cost === null ? "unknown" : "computed",
   };
+}
+
+// ---------------------------------------------------------------- facts for the insights aggregates
+
+/** Finer event kind than `EventInfo.type`, for the aggregates. */
+export type FactKind =
+  | "prompt"
+  | "command"
+  | "api_request"
+  | "api_error"
+  | "retries_exhausted"
+  | "internal_error"
+  | "tool_decision"
+  | "tool_result"
+  | "compaction"
+  | "subagent"
+  | "llm_span"
+  | "blocked_span"
+  | "interaction_span"
+  | "receive_wait_span"
+  | "turn_ttft"
+  | "other";
+
+/** Tool-agnostic facts of one agent record. A field the record does not carry is null. */
+export interface Facts {
+  kind: FactKind;
+  model: string | null;
+  /** Claude `query_source`; null for Codex and when absent. */
+  querySource: string | null;
+  /** Claude `prompt.id`, Codex `turn.id` / `turn_id`. */
+  turnId: string | null;
+  toolName: string | null;
+  durationMs: number | null;
+  success: boolean | null;
+  /** tool_decision only: the call was rejected. */
+  rejected: boolean;
+  /** Codex tool result issued by a code-mode `exec`, not by the model. */
+  nested: boolean;
+  ttftMs: number | null;
+  cacheWrite5m: number | null;
+  cacheWrite1h: number | null;
+  cacheOutcome: string | null;
+  cacheMissCause: string | null;
+  stopReason: string | null;
+  attempts: number | null;
+  retryMs: number | null;
+  compaction: { trigger: string | null; pre: number; post: number } | null;
+  subagent: { type: string; totalTokens: number; toolUses: number } | null;
+  receiveWaitMs: number | null;
+}
+
+const REJECTED_DECISIONS = new Set(["reject", "rejected", "deny", "denied", "abort"]);
+
+function firstStr(rec: DecodedRecord, keys: readonly string[]): string | null {
+  for (const k of keys) {
+    const v = str(rec, k);
+    if (v !== null) return v;
+  }
+  return null;
+}
+
+/** Facts of one agent record (logs and traces; metrics yield kind `other`). */
+export function factsOf(tool: AgentTool, rec: DecodedRecord): Facts {
+  const info = classify(tool, rec);
+  const claude = tool === "claude-code";
+  const decision = str(rec, claude ? CLAUDE.decision : CODEX.decision);
+  const f: Facts = {
+    kind: "other",
+    model: info.model,
+    querySource: claude ? str(rec, CLAUDE.querySource) : null,
+    turnId: claude ? str(rec, CLAUDE.promptId) : firstStr(rec, CODEX.turnIds),
+    toolName: info.toolName,
+    durationMs: info.durationMs,
+    success: info.success,
+    rejected: false,
+    nested: false,
+    ttftMs: null,
+    cacheWrite5m: null,
+    cacheWrite1h: null,
+    cacheOutcome: null,
+    cacheMissCause: null,
+    stopReason: null,
+    attempts: null,
+    retryMs: null,
+    compaction: null,
+    subagent: null,
+    receiveWaitMs: null,
+  };
+  if (rec.signal === "metrics") return f;
+  if (rec.signal === "traces") {
+    if (claude && rec.name === CLAUDE.spans.llmRequest) return { ...f, kind: "llm_span", stopReason: str(rec, CLAUDE.stopReason) };
+    if (claude && rec.name === CLAUDE.spans.blockedOnUser) return { ...f, kind: "blocked_span" };
+    if (claude && rec.name === CLAUDE.spans.interaction) return { ...f, kind: "interaction_span" };
+    const wait = claude ? null : count(rec, CODEX.receiveWait);
+    if (wait !== null) return { ...f, kind: "receive_wait_span", receiveWaitMs: wait };
+    return f;
+  }
+  switch (info.type) {
+    case "user_prompt":
+      return { ...f, kind: claude && str(rec, CLAUDE.commandName) !== null ? "command" : "prompt" };
+    case "api_request":
+      return claude
+        ? {
+            ...f,
+            kind: "api_request",
+            ttftMs: count(rec, CLAUDE.ttft),
+            cacheWrite5m: count(rec, CLAUDE.cacheWrite5m),
+            cacheWrite1h: count(rec, CLAUDE.cacheWrite1h),
+            cacheOutcome: str(rec, CLAUDE.cacheOutcome),
+            cacheMissCause: str(rec, CLAUDE.cacheMissCause),
+          }
+        : { ...f, kind: "api_request", ttftMs: count(rec, CODEX.ttft) };
+    case "api_error":
+      return { ...f, kind: "api_error" };
+    case "tool_decision":
+      return { ...f, kind: "tool_decision", rejected: decision !== null && REJECTED_DECISIONS.has(decision.toLowerCase()) };
+    case "tool_result":
+      return { ...f, kind: "tool_result", nested: !claude && (str(rec, CODEX.callId) ?? "").startsWith(CODEX.nestedCallPrefix) };
+    default:
+      break;
+  }
+  const name = info.name;
+  if (claude) {
+    switch (name.slice(CLAUDE.prefix.length)) {
+      case CLAUDE.events.api_retries_exhausted:
+        return { ...f, kind: "retries_exhausted", attempts: count(rec, CLAUDE.totalAttempts), retryMs: count(rec, CLAUDE.totalRetryMs) };
+      case CLAUDE.events.internal_error:
+        return { ...f, kind: "internal_error" };
+      case CLAUDE.events.compaction:
+        return {
+          ...f,
+          kind: "compaction",
+          durationMs: num(rec, CLAUDE.durationMs),
+          compaction: { trigger: str(rec, CLAUDE.compactTrigger), pre: count(rec, CLAUDE.preTokens) ?? 0, post: count(rec, CLAUDE.postTokens) ?? 0 },
+        };
+      case CLAUDE.events.subagent_completed:
+        return {
+          ...f,
+          kind: "subagent",
+          durationMs: num(rec, CLAUDE.durationMs),
+          subagent: { type: str(rec, CLAUDE.agentType) ?? "(unknown)", totalTokens: count(rec, CLAUDE.totalTokens) ?? 0, toolUses: count(rec, CLAUDE.totalToolUses) ?? 0 },
+        };
+      default:
+        return f;
+    }
+  }
+  if (name === CODEX.events.turn_ttft) return { ...f, kind: "turn_ttft", ttftMs: count(rec, CODEX.durationMs) };
+  return f;
 }

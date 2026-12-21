@@ -17,6 +17,8 @@ import { z } from "zod";
 import { ConfigSchema } from "./config.ts";
 import { ConfigPatchRequestSchema, ConfigPatchResponseSchema, ConfigPreviewSchema, ConfigViewSchema, DaemonRestartResponseSchema } from "./settings.ts";
 import {
+  AgentInsightsInputSchema,
+  AgentInsightsOutputSchema,
   TelemetryGetInputSchema,
   TelemetryGetOutputSchema,
   TelemetryListInputSchema,
@@ -276,6 +278,7 @@ export const ROUTES = {
   telemetryGet: { method: "POST", path: "/api/telemetry/get", request: TelemetryGetInputSchema, response: TelemetryGetOutputSchema, module: "read_path", mutates: false },
   telemetrySearch: { method: "POST", path: "/api/telemetry/search", request: TelemetrySearchInputSchema, response: TelemetrySearchOutputSchema, module: "read_path", mutates: false },
   tokenSpend: { method: "POST", path: "/api/telemetry/spend", request: TokenSpendInputSchema, response: TokenSpendOutputSchema, module: "read_path", mutates: false },
+  agentInsights: { method: "POST", path: "/api/telemetry/insights", request: AgentInsightsInputSchema, response: AgentInsightsOutputSchema, module: "read_path", mutates: false },
   indexRebuild: { method: "POST", path: "/api/index/rebuild", request: Empty, response: IndexRebuildResponseSchema, module: "read_path", mutates: true },
   storage: { method: "GET", path: "/api/storage", request: null, response: StoragePanelSchema, module: "read_path", mutates: false },
 

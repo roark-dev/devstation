@@ -1,4 +1,4 @@
-import { parseRawKey, type RawKey, type StoreClient } from "@devstation/contracts";
+import { ConflictError, parseRawKey, type RawKey, type StoreClient } from "@devstation/contracts";
 import type { z } from "zod";
 import { parseObjectJson } from "./decode.ts";
 
@@ -7,6 +7,35 @@ export async function getJson<T extends z.ZodType>(store: StoreClient, key: stri
   const bytes = await store.get(key);
   if (bytes === null) return null;
   return schema.parse(parseObjectJson(bytes));
+}
+
+/** `schema_version` of a stored index object, or null when absent or unreadable. */
+export async function indexFormatOf(store: StoreClient, key: string): Promise<number | null> {
+  const bytes = await store.get(key);
+  if (bytes === null) return null;
+  try {
+    const v = (parseObjectJson(bytes) as { schema_version?: unknown }).schema_version;
+    return typeof v === "number" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Thrown by readers that meet an index object of an older format (HTTP 409). */
+export class IndexOutdatedError extends ConflictError {
+  constructor(key: string) {
+    super(`index object ${key} is in an older index format: run \`devstation index rebuild\` (POST /api/index/rebuild)`);
+  }
+}
+
+/** Like getJson for index objects: an older `schema_version` raises IndexOutdatedError instead of a parse error. */
+export async function getIndexJson<T extends z.ZodType>(store: StoreClient, key: string, schema: T, version: number): Promise<z.infer<T> | null> {
+  const bytes = await store.get(key);
+  if (bytes === null) return null;
+  const json = parseObjectJson(bytes);
+  const v = (json as { schema_version?: unknown } | null)?.schema_version;
+  if (typeof v === "number" && v !== version) throw new IndexOutdatedError(key);
+  return schema.parse(json);
 }
 
 export async function putJson(store: StoreClient, key: string, value: unknown): Promise<void> {

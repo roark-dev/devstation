@@ -31,7 +31,7 @@ const validSettings = fc
   .record({
     days: fc.array(fc.integer({ min: 1, max: 3650 }), { minLength: 4, maxLength: 4 }),
     warn: fc.array(fc.double({ min: 0.01, max: 1e5, noNaN: true, noDefaultInfinity: true }), { minLength: 5, maxLength: 5 }),
-    cap: fc.integer({ min: 1, max: 10_000_000 }),
+    cap: fc.integer({ min: 8 * 1024, max: 10_000_000 }),
     window: fc.double({ min: 0.01, max: 365, noNaN: true, noDefaultInfinity: true }),
     notify: fc.boolean(),
     ports: portSet,

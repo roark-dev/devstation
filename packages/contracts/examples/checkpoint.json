@@ -1,10 +1,22 @@
 {
-  "schema_version": 1,
-  "updated_at": "2026-12-18T04:16:00.000Z",
+  "schema_version": 2,
+  "updated_at": "2026-12-18T05:00:00.000Z",
   "prefixes": {
     "agent/claude-code/logs/2026/12/18/04/": {
-      "last_key": "agent/claude-code/logs/2026/12/18/04/logs_0001.json.gz",
-      "updated_at": "2026-12-18T04:16:00.000Z"
+      "last_key": "agent/claude-code/logs/2026/12/18/04/logs_1a2874e8600000003.json.gz",
+      "updated_at": "2026-12-18T05:00:00.000Z"
+    },
+    "agent/claude-code/traces/2026/12/18/04/": {
+      "last_key": "agent/claude-code/traces/2026/12/18/04/traces_1a2874e8600000005.json.gz",
+      "updated_at": "2026-12-18T05:00:00.000Z"
+    },
+    "agent/codex/logs/2026/12/18/04/": {
+      "last_key": "agent/codex/logs/2026/12/18/04/logs_1a2874e860000000e.json.gz",
+      "updated_at": "2026-12-18T05:00:00.000Z"
+    },
+    "agent/codex/traces/2026/12/18/04/": {
+      "last_key": "agent/codex/traces/2026/12/18/04/traces_1a2874e8600000012.json.gz",
+      "updated_at": "2026-12-18T05:00:00.000Z"
     }
   }
 }

@@ -1,49 +1,68 @@
 /**
- * Store-backed indexer (DESIGN.md "Derived index"): session summaries, daily spend rollups and
+ * Store-backed indexer (DESIGN.md "Derived index"): per session a detail object (entries, hour
+ * buckets, turns) and a compact summary derived from it, daily spend rollups, the trace map and
  * the checkpoint, all under `index/`.
  *
- * Crash safety. A pass writes rollups, then summaries, then the checkpoint. Applying an object to
- * a session is skipped when its key is already in the summary's `raw_keys`. Before applying, the
- * session's rollup rows are compared with its summary; a mismatch means an earlier pass died
- * between the two writes, and the session is recomputed from its raw keys. So a restart at any
- * point never double counts and never loses a record.
+ * Attribution. A record belongs to the session its session id names. A record with no session id
+ * but a trace id belongs to the first session (in raw key order) seen on that trace; until one is
+ * seen, its object waits in the trace map's `pending` list (see `TraceMapSchema`).
+ *
+ * Crash safety. A pass writes rollups, then details, then summaries, then the trace map, then the
+ * checkpoint. Applying an entry (object, trace) is skipped when the detail already holds it.
+ * Before applying, the session's rollup rows are compared with its detail; a mismatch means an
+ * earlier pass died between the two writes, and the session is recomputed from its raw entries.
+ * Summaries are rewritten from the detail whenever they disagree. So a restart at any point never
+ * double counts and never loses a record.
  */
 import {
   AGENT_TOOLS,
   CHECKPOINT_KEY,
   CheckpointSchema,
   INDEX_AGENT_PREFIX,
+  INDEX_FORMAT_VERSION,
+  INDEX_SESSION_PREFIX,
   INDEX_SPEND_PREFIX,
+  SessionDetailSchema,
   SessionSummarySchema,
   SpendRollupSchema,
+  TRACE_MAP_KEY,
+  TraceMapSchema,
   agentSignalPrefix,
   parseRawKey,
+  sessionDetailKey,
   sessionSummaryKey,
   spendRollupKey,
   type AgentTool,
   type Checkpoint,
   type Clock,
   type Logger,
-  type SessionSummary,
+  type SessionDetail,
   type StoreClient,
   type SpendRollupRow,
   type StoreObject,
+  type TraceMap,
 } from "@devstation/contracts";
-import { decodeObject } from "./decode.ts";
+import { decodeObject, type DecodedRecord } from "./decode.ts";
 import {
   addRows,
   applyDelta,
-  contributions,
+  buildDelta,
+  canonicalDetail,
   daysBetween,
+  entryIndexes,
+  hasEntry,
+  partition,
   removeSessionRows,
   rollupFromRows,
-  rollupMatchesSummary,
+  rollupMatchesDetail,
   rowsFromRollup,
+  sessionKeyOf,
   sessionRollupByModel,
+  summarize,
   type RollupDays,
   type SessionDelta,
 } from "./index-core.ts";
-import { compareRawKeys, getJson, hourStartMs, putJson } from "./store-json.ts";
+import { compareRawKeys, getJson, hourStartMs, indexFormatOf, putJson } from "./store-json.ts";
 
 /** Signals the indexer reads. Metrics carry no per-session records worth indexing. */
 const INDEXED_SIGNALS = ["logs", "traces"] as const;
@@ -115,12 +134,88 @@ function resumeKey(cp: Checkpoint | null, signalPrefix: string): string | undefi
   return best;
 }
 
-function summaryDays(s: SessionSummary | null): string[] {
+function detailDays(s: SessionDetail | null): string[] {
   return s === null ? [] : daysBetween(new Date(s.started_at), new Date(s.last_seen_at));
 }
 
 function deltaDays(ds: readonly SessionDelta[]): string[] {
   return ds.flatMap((d) => d.rows.map((r) => r.at.slice(0, 10)));
+}
+
+/** Trace map entries not seen for this many hours of raw key time are dropped. */
+export const TRACE_TTL_HOURS = 48;
+
+function emptyTraceMap(nowIso: string): TraceMap {
+  return { schema_version: 1, hour: "", traces: {}, updated_at: nowIso };
+}
+
+/** The trace map plus the deltas that attribution produces; shared by passes and rebuilds. */
+class Attribution {
+  readonly tm: TraceMap;
+  private readonly load: (key: string) => Promise<DecodedRecord[] | null>;
+  readonly bySession = new Map<string, SessionDelta[]>();
+
+  constructor(tm: TraceMap, load: (key: string) => Promise<DecodedRecord[] | null>) {
+    this.tm = tm;
+    this.load = load;
+  }
+
+  private push(d: SessionDelta): void {
+    const sk = sessionKeyOf(d.tool, d.session_id);
+    this.bySession.set(sk, [...(this.bySession.get(sk) ?? []), d]);
+  }
+
+  private advance(hour: string): void {
+    if (hour <= this.tm.hour) return;
+    this.tm.hour = hour;
+    const cutoff = hourStartMs(hour) - TRACE_TTL_HOURS * 3_600_000;
+    this.tm.traces = Object.fromEntries(Object.entries(this.tm.traces).filter(([, v]) => hourStartMs(v.hour) >= cutoff));
+  }
+
+  /** Folds one object, in raw key order. */
+  async add(key: string, tool: AgentTool, hour: string, records: readonly DecodedRecord[]): Promise<void> {
+    this.advance(hour);
+    const fallbackAt = hourStartMs(hour);
+    const p = partition(tool, records);
+    for (const [sid, idxs] of p.bySession) this.push(buildDelta(key, tool, sid, null, records, idxs, fallbackAt));
+    const resolved: { trace: string; sid: string; pending: string[] }[] = [];
+    for (const [trace, sid] of p.traceSessions) {
+      const tk = `${tool}/${trace}`;
+      const e = this.tm.traces[tk];
+      if (e === undefined) this.tm.traces[tk] = { session_id: sid, hour, pending: [] };
+      else {
+        if (e.session_id === null) {
+          resolved.push({ trace, sid, pending: e.pending.filter((k) => k !== key) });
+          e.session_id = sid;
+          e.pending = [];
+        }
+        if (hour > e.hour) e.hour = hour;
+      }
+    }
+    for (const [trace, idxs] of p.orphans) {
+      const tk = `${tool}/${trace}`;
+      const e = this.tm.traces[tk];
+      if (e?.session_id !== null && e?.session_id !== undefined) {
+        this.push(buildDelta(key, tool, e.session_id, trace, records, idxs, fallbackAt));
+        if (hour > e.hour) e.hour = hour;
+      } else if (e === undefined) {
+        this.tm.traces[tk] = { session_id: null, hour, pending: [key] };
+      } else {
+        if (!e.pending.includes(key)) e.pending = [...e.pending, key].toSorted(compareRawKeys);
+        if (hour > e.hour) e.hour = hour;
+      }
+    }
+    // Objects that waited for this trace's session.
+    for (const r of resolved) {
+      for (const pk of r.pending) {
+        const parsed = parseRawKey(pk);
+        const recs = parsed === null ? null : await this.load(pk);
+        if (parsed === null || recs === null) continue;
+        const idxs = partition(tool, recs).orphans.get(r.trace) ?? [];
+        if (idxs.length > 0) this.push(buildDelta(pk, tool, r.sid, r.trace, recs, idxs, hourStartMs(parsed.hour)));
+      }
+    }
+  }
 }
 
 export class Indexer {
@@ -129,6 +224,7 @@ export class Indexer {
   private sessionMap: Map<string, string> | null = null;
   private readonly recent = new Map<string, RecentSession>();
   private chain: Promise<unknown> = Promise.resolve();
+  private warnedOutdated = false;
 
   constructor(deps: IndexerDeps, opts: Partial<IndexerOptions> = {}) {
     this.deps = deps;
@@ -147,7 +243,14 @@ export class Indexer {
   }
 
   async checkpoint(): Promise<Checkpoint | null> {
+    if ((await indexFormatOf(this.deps.store, CHECKPOINT_KEY)) !== INDEX_FORMAT_VERSION) return null;
     return getJson(this.deps.store, CHECKPOINT_KEY, CheckpointSchema);
+  }
+
+  /** True when the store holds an index written by an older format (rebuild needed). */
+  async outdated(): Promise<boolean> {
+    const v = await indexFormatOf(this.deps.store, CHECKPOINT_KEY);
+    return v !== null && v !== INDEX_FORMAT_VERSION;
   }
 
   private async ensureSessionMap(): Promise<Map<string, string>> {
@@ -201,62 +304,71 @@ export class Indexer {
         }
       }
     }
-    return { schema_version: 1, updated_at: nowIso, prefixes };
+    return { schema_version: INDEX_FORMAT_VERSION, updated_at: nowIso, prefixes };
   }
 
-  private async readDeltas(objs: readonly Located[]): Promise<{ read: number; bySession: Map<string, { key: string; delta: SessionDelta }[]> }> {
-    const bySession = new Map<string, { key: string; delta: SessionDelta }[]>();
+  private async loadRecords(key: string): Promise<DecodedRecord[] | null> {
+    const bytes = await this.deps.store.get(key);
+    if (bytes === null) return null;
+    try {
+      return decodeObject(bytes).records;
+    } catch (err) {
+      this.deps.log.warn("indexer: skipping unreadable object", { key, error: String(err) });
+      return null;
+    }
+  }
+
+  private async readDeltas(objs: readonly Located[], tm: TraceMap): Promise<{ read: number; bySession: Map<string, SessionDelta[]> }> {
+    const attribution = new Attribution(tm, (k) => this.loadRecords(k));
     let read = 0;
     for (const l of objs) {
-      const bytes = await this.deps.store.get(l.obj.key);
-      if (bytes === null) continue;
+      const records = await this.loadRecords(l.obj.key);
+      if (records === null) continue;
       read += 1;
-      let decoded;
-      try {
-        decoded = decodeObject(bytes);
-      } catch (err) {
-        this.deps.log.warn("indexer: skipping unreadable object", { key: l.obj.key, error: String(err) });
-        continue;
-      }
-      for (const [sk, delta] of contributions(l.obj.key, l.tool, decoded, hourStartMs(l.hour))) {
-        bySession.set(sk, [...(bySession.get(sk) ?? []), { key: l.obj.key, delta }]);
-      }
+      await attribution.add(l.obj.key, l.tool, l.hour, records);
     }
-    return { read, bySession };
+    return { read, bySession: attribution.bySession };
   }
 
-  /** Recomputes one session from its raw keys (repair after a crash between writes). */
-  private async recompute(tool: AgentTool, sk: string, rawKeys: readonly string[], nowIso: string): Promise<{ summary: SessionSummary | null; deltas: SessionDelta[] }> {
-    let summary: SessionSummary | null = null;
+  /** Recomputes one session from the raw entries of its detail (repair after a crash between writes). */
+  private async recompute(detail: SessionDetail, sk: string, nowIso: string): Promise<{ detail: SessionDetail | null; deltas: SessionDelta[] }> {
+    let out: SessionDetail | null = null;
     const deltas: SessionDelta[] = [];
-    for (const key of rawKeys) {
-      const parsed = parseRawKey(key);
-      const bytes = await this.deps.store.get(key);
-      if (bytes === null || parsed === null) continue;
-      try {
-        const d = contributions(key, tool, decodeObject(bytes), hourStartMs(parsed.hour)).get(sk);
-        if (d === undefined) continue;
-        summary = applyDelta(summary, key, d, nowIso);
-        deltas.push(d);
-      } catch (err) {
-        this.deps.log.warn("indexer: skipping unreadable object during repair", { key, error: String(err) });
-      }
+    for (const e of detail.entries) {
+      const parsed = parseRawKey(e.k);
+      const records = parsed === null ? null : await this.loadRecords(e.k);
+      if (parsed === null || records === null) continue;
+      const idxs = entryIndexes(detail.tool, records, sk, e.t);
+      if (idxs.length === 0) continue;
+      const d = buildDelta(e.k, detail.tool, detail.session_id, e.t, records, idxs, hourStartMs(parsed.hour));
+      out = applyDelta(out, d, nowIso);
+      deltas.push(d);
     }
-    return { summary, deltas };
+    return { detail: out, deltas };
   }
 
-  /** One incremental pass from the checkpoint. */
+  private async loadTraceMap(nowIso: string): Promise<TraceMap> {
+    return (await getJson(this.deps.store, TRACE_MAP_KEY, TraceMapSchema)) ?? emptyTraceMap(nowIso);
+  }
+
+  /** One incremental pass from the checkpoint. Does nothing while the index is in an older format. */
   indexOnce(): Promise<{ objects_read: number }> {
     return this.exclusive(async () => {
       const { store, clock } = this.deps;
+      if (await this.outdated()) {
+        if (!this.warnedOutdated) this.deps.log.warn("indexer: the index is in an older format; run `devstation index rebuild` (POST /api/index/rebuild)");
+        this.warnedOutdated = true;
+        return { objects_read: 0 };
+      }
       const nowMs = clock.now().getTime();
       const nowIso = new Date(nowMs).toISOString();
       const cp = await this.checkpoint();
       const sessionMap = await this.ensureSessionMap();
+      const tm = await this.loadTraceMap(nowIso);
       const batch = (await this.listNew(cp)).slice(0, this.opts.maxObjectsPerPass);
-      const { read, bySession } = await this.readDeltas(batch);
+      const { read, bySession } = await this.readDeltas(batch, tm);
 
-      // Load summaries and the rollup days each touched session spans.
+      // Load details and the rollup days each touched session spans.
       const days: RollupDays = new Map();
       const loadedDays = new Set<string>();
       const loadDays = async (ds: Iterable<string>): Promise<void> => {
@@ -269,49 +381,65 @@ export class Indexer {
       };
 
       const dirtyDays = new Set<string>();
-      const updated = new Map<string, { previousKey: string | undefined; summary: SessionSummary }>();
+      const touched = new Map<string, { previousKey: string | undefined; detail: SessionDetail; changed: boolean }>();
       for (const [sk, items] of bySession) {
-        const tool = items[0]?.delta.tool;
+        const tool = items[0]?.tool;
         if (tool === undefined) continue;
         const previousKey = sessionMap.get(sk);
-        let summary = previousKey === undefined ? null : await getJson(store, previousKey, SessionSummarySchema);
-        await loadDays([...summaryDays(summary), ...deltaDays(items.map((i) => i.delta))]);
+        const sid = items[0]?.session_id ?? "";
+        let detail = await getJson(store, sessionDetailKey(tool, sid), SessionDetailSchema);
+        let changed = false;
+        await loadDays([...detailDays(detail), ...deltaDays(items)]);
 
-        if (!rollupMatchesSummary(sessionRollupByModel(days, tool, sk), summary)) {
-          this.deps.log.warn("indexer: rollup and summary disagree, recomputing session", { session: sk });
-          const fixed = await this.recompute(tool, sk, summary?.raw_keys ?? [], nowIso);
-          await loadDays([...summaryDays(fixed.summary), ...deltaDays(fixed.deltas)]);
+        if (!rollupMatchesDetail(sessionRollupByModel(days, tool, sk), detail)) {
+          this.deps.log.warn("indexer: rollup and detail disagree, recomputing session", { session: sk });
+          const fixed = detail === null ? { detail: null, deltas: [] } : await this.recompute(detail, sk, nowIso);
+          await loadDays([...detailDays(fixed.detail), ...deltaDays(fixed.deltas)]);
           for (const d of removeSessionRows(days, tool, sk)) dirtyDays.add(d);
           for (const d of fixed.deltas) for (const day of addRows(days, d.rows)) dirtyDays.add(day);
-          summary = fixed.summary;
-          if (summary !== null) updated.set(sk, { previousKey, summary });
+          detail = fixed.detail;
+          changed = true;
         }
 
-        for (const { key, delta } of items.toSorted((a, b) => compareRawKeys(a.key, b.key))) {
-          if (summary?.raw_keys.includes(key) === true) continue;
-          summary = applyDelta(summary, key, delta, nowIso);
+        for (const delta of items.toSorted((a, b) => compareRawKeys(a.entry.k, b.entry.k))) {
+          if (hasEntry(detail, delta.entry)) continue;
+          detail = applyDelta(detail, delta, nowIso);
           for (const day of addRows(days, delta.rows)) dirtyDays.add(day);
-          updated.set(sk, { previousKey, summary });
+          changed = true;
         }
+        if (detail === null) continue;
+        const summaryKey = sessionSummaryKey(new Date(detail.started_at), detail.tool, detail.session_id);
+        if (!changed) {
+          // A crash between the detail and the summary write leaves the summary behind: rewrite it.
+          const summary = previousKey === undefined ? null : await getJson(store, previousKey, SessionSummarySchema).catch(() => null);
+          changed = summary === null || summary.entry_count !== detail.entries.length || previousKey !== summaryKey;
+        }
+        touched.set(sk, { previousKey, detail, changed });
       }
 
-      // Write order: rollups, summaries, checkpoint (see the module comment).
+      // Write order: rollups, details, summaries, trace map, checkpoint (see the module comment).
       for (const day of [...dirtyDays].toSorted()) {
         await putJson(store, spendRollupKey(new Date(`${day}T00:00:00Z`)), rollupFromRows(day, days.get(day) ?? new Map<string, SpendRollupRow>(), nowIso));
       }
-      for (const [sk, { previousKey, summary }] of updated) {
-        const key = sessionSummaryKey(new Date(summary.started_at), summary.tool, summary.session_id);
-        await putJson(store, key, summary);
+      for (const { detail, changed } of touched.values()) {
+        if (changed) await putJson(store, sessionDetailKey(detail.tool, detail.session_id), canonicalDetail(detail));
+      }
+      for (const [sk, { previousKey, detail, changed }] of touched) {
+        if (!changed) continue;
+        const key = sessionSummaryKey(new Date(detail.started_at), detail.tool, detail.session_id);
+        await putJson(store, key, summarize(detail));
         if (previousKey !== undefined && previousKey !== key) await store.delete([previousKey]);
         sessionMap.set(sk, key);
-        this.recent.set(sk, { tool: summary.tool, session_id: summary.session_id, worktree: summary.worktree, last_seen_at: summary.last_seen_at });
+        this.recent.set(sk, { tool: detail.tool, session_id: detail.session_id, worktree: detail.worktree, last_seen_at: detail.last_seen_at });
       }
+      // The trace map only changes when objects were read.
+      if (batch.length > 0) await putJson(store, TRACE_MAP_KEY, { ...tm, updated_at: nowIso });
       await putJson(store, CHECKPOINT_KEY, this.nextCheckpoint(cp, batch, nowMs));
       return { objects_read: read };
     });
   }
 
-  /** Recreates every summary and rollup from the raw objects and deletes stale index objects. */
+  /** Recreates every detail, summary, rollup and the trace map from the raw objects, and deletes stale index objects. */
   rebuild(): Promise<{ objects_read: number; sessions_written: number; rollups_written: number; duration_ms: number }> {
     return this.exclusive(async () => {
       const { store, clock } = this.deps;
@@ -319,17 +447,18 @@ export class Indexer {
       const nowMs = clock.now().getTime();
       const nowIso = new Date(nowMs).toISOString();
       const all = await this.listNew(null);
-      const { read, bySession } = await this.readDeltas(all);
-      const summaries = new Map<string, SessionSummary>();
+      const tm = emptyTraceMap(nowIso);
+      const { read, bySession } = await this.readDeltas(all, tm);
+      const details = new Map<string, SessionDetail>();
       const days: RollupDays = new Map();
       for (const [sk, items] of bySession) {
-        let summary: SessionSummary | null = null;
-        for (const { key, delta } of items.toSorted((a, b) => compareRawKeys(a.key, b.key))) {
-          if (summary?.raw_keys.includes(key) === true) continue;
-          summary = applyDelta(summary, key, delta, nowIso);
+        let detail: SessionDetail | null = null;
+        for (const delta of items.toSorted((a, b) => compareRawKeys(a.entry.k, b.entry.k))) {
+          if (hasEntry(detail, delta.entry)) continue;
+          detail = applyDelta(detail, delta, nowIso);
           addRows(days, delta.rows);
         }
-        if (summary !== null) summaries.set(sk, summary);
+        if (detail !== null) details.set(sk, detail);
       }
       const written = new Set<string>();
       for (const day of [...days.keys()].toSorted()) {
@@ -337,23 +466,29 @@ export class Indexer {
         await putJson(store, key, rollupFromRows(day, days.get(day) ?? new Map<string, SpendRollupRow>(), nowIso));
         written.add(key);
       }
+      for (const d of details.values()) {
+        const key = sessionDetailKey(d.tool, d.session_id);
+        await putJson(store, key, canonicalDetail(d));
+        written.add(key);
+      }
       const map = new Map<string, string>();
       this.recent.clear();
-      for (const [sk, s] of summaries) {
-        const key = sessionSummaryKey(new Date(s.started_at), s.tool, s.session_id);
-        await putJson(store, key, s);
+      for (const [sk, d] of details) {
+        const key = sessionSummaryKey(new Date(d.started_at), d.tool, d.session_id);
+        await putJson(store, key, summarize(d));
         written.add(key);
         map.set(sk, key);
-        this.recent.set(sk, { tool: s.tool, session_id: s.session_id, worktree: s.worktree, last_seen_at: s.last_seen_at });
+        this.recent.set(sk, { tool: d.tool, session_id: d.session_id, worktree: d.worktree, last_seen_at: d.last_seen_at });
       }
-      const stale = [...(await store.list(INDEX_AGENT_PREFIX)), ...(await store.list(INDEX_SPEND_PREFIX))]
+      const stale = [...(await store.list(INDEX_AGENT_PREFIX)), ...(await store.list(INDEX_SPEND_PREFIX)), ...(await store.list(INDEX_SESSION_PREFIX))]
         .map((o) => o.key)
         .filter((k) => !written.has(k));
       if (stale.length > 0) await store.delete(stale);
       this.sessionMap = map;
+      await putJson(store, TRACE_MAP_KEY, { ...tm, updated_at: nowIso });
       await putJson(store, CHECKPOINT_KEY, this.nextCheckpoint(null, all, nowMs));
-      return { objects_read: read, sessions_written: summaries.size, rollups_written: days.size, duration_ms: Date.now() - started };
+      this.warnedOutdated = false;
+      return { objects_read: read, sessions_written: details.size, rollups_written: days.size, duration_ms: Date.now() - started };
     });
   }
 }
-
