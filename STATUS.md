@@ -852,3 +852,8 @@ Read this file, then `packages/*/README.md`. Branch `integration` holds Phase 2;
 Contracts change only via the lead: regenerate schemas (`pnpm schemas`) and examples, update tests. Captures live in
 gitignored `.capture/`; rebuild fixtures with `node packages/contracts/scripts/build-fixtures.ts .capture`.
 Daemon-level int tests start an isolated station each (`src/station.ts`): ~10–30 s with cached images.
+
+## Coding Sessions window selector and cache panel (2026-12-21)
+- Window selector at the top (Last 24 hours / 7 / 30 / 90 days / year), `?days=N`; default last 30 days (was a fixed 7). It sets the window for the dashboard and the session list; the subtitle names it. Unknown `days` values fall back to the default.
+- Cache hit rate panel shows the rate only (no agent label, no read/write token line); the agent dropdown already says which agent.
+- Verified: unit, route property test (days round-trips), Chrome int test (select, URL, Back restores the window). Unchanged: index format, MCP contracts.

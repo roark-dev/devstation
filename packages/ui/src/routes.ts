@@ -4,13 +4,23 @@
  */
 import { AgentToolSchema, LEGACY_UI_PATHS, UI_PATHS, matchPath, type AgentTool } from "@devstation/contracts";
 
+/** The Coding Sessions windows offered, in days; the default is the last 30 days. */
+export const SESSION_WINDOW_DAYS = [1, 7, 30, 90, 365] as const;
+export type SessionDays = (typeof SESSION_WINDOW_DAYS)[number];
+export const DEFAULT_SESSION_DAYS: SessionDays = 30;
+
+function sessionDaysOf(v: string | null): SessionDays | null {
+  return SESSION_WINDOW_DAYS.find((d) => String(d) === v) ?? null;
+}
+
 export type UiRoute =
   | { screen: "overview" | "appLogs" | "spend" | "settings" | "review" }
   /**
    * Coding Sessions filters. `repos`: only sessions of these repos (`?repo=a&repo=b`; sorted, never
    * empty: absent means every repo). `tool`: one agent (`?tool=codex`; absent means all agents).
+   * `days`: the window (`?days=7`), one of SESSION_WINDOW_DAYS; absent means DEFAULT_SESSION_DAYS.
    */
-  | { screen: "sessions"; repos?: string[]; tool?: AgentTool }
+  | { screen: "sessions"; repos?: string[]; tool?: AgentTool; days?: SessionDays }
   | { screen: "worktree" | "session" | "trace"; id: string }
   | { screen: "not_found"; path: string };
 
@@ -19,7 +29,7 @@ export function uiPathOf(r: UiRoute): string {
     case "overview":
       return UI_PATHS.overview;
     case "sessions":
-      return sessionsPath(r.repos ?? [], r.tool ?? null);
+      return sessionsPath(r.repos ?? [], r.tool ?? null, r.days ?? DEFAULT_SESSION_DAYS);
     case "appLogs":
       return UI_PATHS.appLogs;
     case "spend":
@@ -39,11 +49,12 @@ export function uiPathOf(r: UiRoute): string {
   }
 }
 
-/** The Coding Sessions URL for a filter: `?tool=` first, then one `repo=` per repo. */
-export function sessionsPath(repos: readonly string[], tool: AgentTool | null): string {
+/** The Coding Sessions URL for a filter: `?tool=`, one `repo=` per repo, then `days=` unless the default. */
+export function sessionsPath(repos: readonly string[], tool: AgentTool | null, days: SessionDays = DEFAULT_SESSION_DAYS): string {
   const q = new URLSearchParams();
   if (tool !== null) q.append("tool", tool);
   for (const r of repos) q.append("repo", r);
+  if (days !== DEFAULT_SESSION_DAYS) q.append("days", String(days));
   const query = q.toString();
   return query === "" ? UI_PATHS.sessions : `${UI_PATHS.sessions}?${query}`;
 }
@@ -52,7 +63,13 @@ function sessionsRoute(query: string): UiRoute {
   const q = new URLSearchParams(query);
   const repos = [...new Set(q.getAll("repo").filter((r) => r !== ""))].toSorted();
   const tool = AgentToolSchema.safeParse(q.get("tool"));
-  return { screen: "sessions", ...(repos.length === 0 ? {} : { repos }), ...(tool.success ? { tool: tool.data } : {}) };
+  const days = sessionDaysOf(q.get("days"));
+  return {
+    screen: "sessions",
+    ...(repos.length === 0 ? {} : { repos }),
+    ...(tool.success ? { tool: tool.data } : {}),
+    ...(days === null || days === DEFAULT_SESSION_DAYS ? {} : { days }),
+  };
 }
 
 const STATIC: Record<string, UiRoute> = {

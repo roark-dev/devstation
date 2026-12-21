@@ -23,7 +23,7 @@ import type {
 import type { z } from "zod";
 import type { ROUTES } from "@devstation/contracts";
 import { ApiCallError, type ApiClient } from "./api.ts";
-import type { UiRoute } from "./routes.ts";
+import { DEFAULT_SESSION_DAYS, type SessionDays, type UiRoute } from "./routes.ts";
 import { EMPTY_PURGE, type PurgeState } from "./storage-view.ts";
 
 export type SystemInfo = z.output<(typeof ROUTES)["system"]["response"]>;
@@ -37,7 +37,7 @@ export type ScreenData =
    * repo seen in the window, whatever the filters. `items` and `insights` (agent_insights; the
    * dashboard shows its overall figures) follow the filters; `storage` does not.
    */
-  | { screen: "sessions"; items: SessionListItem[]; selected: string[]; tool: AgentTool | null; repos: string[]; insights: AgentInsightsOutput; storage: StoragePanel; purge: PurgeState }
+  | { screen: "sessions"; items: SessionListItem[]; selected: string[]; tool: AgentTool | null; days: SessionDays; repos: string[]; insights: AgentInsightsOutput; storage: StoragePanel; purge: PurgeState }
   | { screen: "session"; id: string; summary: SessionView | null; timeline: TimelineEntry[] }
   | { screen: "appLogs"; items: RequestListItem[] }
   | { screen: "trace"; id: string; canonical: RequestListItem[]; spans: SpanSummary[]; timeline: TimelineEntry[] }
@@ -79,7 +79,8 @@ export async function loadScreen(api: ApiClient, route: UiRoute, now: Date): Pro
       };
     }
     case "sessions": {
-      const from = daysBefore(now, WINDOWS.sessionsDays);
+      const days = route.days ?? DEFAULT_SESSION_DAYS;
+      const from = daysBefore(now, days);
       const to = now.toISOString();
       const selected = route.repos ?? [];
       const tool = route.tool ?? null;
@@ -94,7 +95,7 @@ export async function loadScreen(api: ApiClient, route: UiRoute, now: Date): Pro
       const allItems = all.kind === "agent" ? all.items : [];
       const repos = [...new Set(allItems.flatMap((i) => (i.repo === null ? [] : [i.repo])))].toSorted();
       const items = picked === null ? allItems : picked.kind === "agent" ? picked.items : [];
-      return { screen: "sessions", items, selected, tool, repos, insights, storage, purge: EMPTY_PURGE };
+      return { screen: "sessions", items, selected, tool, days, repos, insights, storage, purge: EMPTY_PURGE };
     }
     case "session": {
       const [summary, timeline] = await Promise.all([

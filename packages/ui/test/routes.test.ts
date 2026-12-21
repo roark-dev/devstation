@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import { UI_PATHS } from "@devstation/contracts";
-import { NAV, canonicalPath, parseDeepLink, parseUiPath, uiPathOf, type UiRoute } from "../src/routes.ts";
+import { DEFAULT_SESSION_DAYS, NAV, SESSION_WINDOW_DAYS, canonicalPath, parseDeepLink, parseUiPath, uiPathOf, type UiRoute } from "../src/routes.ts";
 
 // Ids are opaque strings; "." and ".." are excluded because URL parsers resolve them as dot segments.
 const id = fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }).filter((s) => s !== "." && s !== "..");
@@ -10,8 +10,12 @@ const route: fc.Arbitrary<UiRoute> = fc.oneof(
   fc.constant<UiRoute>({ screen: "overview" }),
   fc.constant<UiRoute>({ screen: "sessions" }),
   fc
-    .record({ repos: fc.uniqueArray(id, { minLength: 1, maxLength: 4 }), tool: fc.option(fc.constantFrom("claude-code" as const, "codex" as const), { nil: undefined }) })
-    .map(({ repos, tool }): UiRoute => ({ screen: "sessions", repos: repos.toSorted(), ...(tool === undefined ? {} : { tool }) })),
+    .record({
+      repos: fc.uniqueArray(id, { minLength: 1, maxLength: 4 }),
+      tool: fc.option(fc.constantFrom("claude-code" as const, "codex" as const), { nil: undefined }),
+      days: fc.option(fc.constantFrom(...SESSION_WINDOW_DAYS.filter((d) => d !== DEFAULT_SESSION_DAYS)), { nil: undefined }),
+    })
+    .map(({ repos, tool, days }): UiRoute => ({ screen: "sessions", repos: repos.toSorted(), ...(tool === undefined ? {} : { tool }), ...(days === undefined ? {} : { days }) })),
   fc.constantFrom("claude-code" as const, "codex" as const).map((tool): UiRoute => ({ screen: "sessions", tool })),
   fc.constant<UiRoute>({ screen: "appLogs" }),
   fc.constant<UiRoute>({ screen: "spend" }),
@@ -56,6 +60,17 @@ describe("UI paths", () => {
     expect(parseUiPath("/sessions?tool=other")).toEqual({ screen: "sessions" });
     expect(uiPathOf({ screen: "sessions", repos: ["a b", "c&d"], tool: "codex" })).toBe("/sessions?tool=codex&repo=a+b&repo=c%26d");
     expect(uiPathOf({ screen: "sessions", repos: [] })).toBe("/sessions");
+  });
+
+  it("Coding Sessions window: `days` is one of the offered windows; the 30-day default and unknown values are left out of the URL", () => {
+    expect(DEFAULT_SESSION_DAYS).toBe(30);
+    expect(SESSION_WINDOW_DAYS).toEqual([1, 7, 30, 90, 365]);
+    expect(parseUiPath("/sessions?days=7")).toEqual({ screen: "sessions", days: 7 });
+    expect(parseUiPath("/sessions?days=30")).toEqual({ screen: "sessions" });
+    expect(parseUiPath("/sessions?days=12")).toEqual({ screen: "sessions" });
+    expect(parseUiPath("/sessions?days=abc")).toEqual({ screen: "sessions" });
+    expect(uiPathOf({ screen: "sessions", tool: "codex", repos: ["a"], days: 90 })).toBe("/sessions?tool=codex&repo=a&days=90");
+    expect(uiPathOf({ screen: "sessions", days: 30 })).toBe("/sessions");
   });
 
   it("has seven nav slots, Review last", () => {

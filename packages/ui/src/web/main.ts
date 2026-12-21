@@ -6,7 +6,7 @@
 import { AgentToolSchema, EVENTS_PATH, SETTING_PATHS, TOKEN_META, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
 import { createApiClient } from "../api.ts";
 import { applyHealth, parseServerEvent } from "../events.ts";
-import { canonicalPath, parseUiPath, sessionsPath, type UiRoute } from "../routes.ts";
+import { DEFAULT_SESSION_DAYS, SESSION_WINDOW_DAYS, canonicalPath, parseUiPath, sessionsPath, type UiRoute } from "../routes.ts";
 import {
   EMPTY_DRAFT,
   draftSet,
@@ -118,13 +118,15 @@ function navigate(href: string, inPlace = false): void {
 
 // ---------------------------------------------------------------- Coding Sessions filters
 
-/** The URL the agent and repo selectors now describe. Ticking "All" clears the repo selection. */
+/** The URL the window, agent and repo selectors now describe. Ticking "All" clears the repo selection. */
 function filterPath(changed: Element): string {
   const tool = AgentToolSchema.safeParse(mainEl.querySelector<HTMLSelectElement>("[data-tool-select]")?.value);
+  const windowValue = mainEl.querySelector<HTMLSelectElement>("[data-window-select]")?.value;
+  const days = SESSION_WINDOW_DAYS.find((d) => String(d) === windowValue) ?? DEFAULT_SESSION_DAYS;
   const repos = changed.hasAttribute("data-repo-all")
     ? []
     : [...mainEl.querySelectorAll<HTMLInputElement>('[data-repo-filter] input[name="repo"]')].filter((b) => b.checked).map((b) => b.value);
-  return sessionsPath(repos.toSorted(), tool.success ? tool.data : null);
+  return sessionsPath(repos.toSorted(), tool.success ? tool.data : null, days);
 }
 
 /** A click outside an open dropdown closes it. */

@@ -20,10 +20,10 @@ import type {
 import { AGENT_TOOLS, SETTING_FIELDS, SETTING_GROUPS, SETTING_PATHS, UI_PATHS, getPath, type SettingPath } from "@devstation/contracts";
 import { formatAge, formatBytes, formatCount, formatDuration, formatTime, formatUsd } from "./format.ts";
 import { html, raw, type Html } from "./html.ts";
-import { NAV, sessionsPath, type UiRoute } from "./routes.ts";
+import { NAV, SESSION_WINDOW_DAYS, sessionsPath, type SessionDays, type UiRoute } from "./routes.ts";
 import { renderDashboard, TOOL_LABELS } from "./dashboard.ts";
 import { areasTable, renderAgentStorage } from "./storage-view.ts";
-import { WINDOWS, type ScreenData, type SettingsDraft, type SystemInfo } from "./screens.ts";
+import { type ScreenData, type SettingsDraft, type SystemInfo } from "./screens.ts";
 
 // ---------------------------------------------------------------- layout
 
@@ -225,10 +225,15 @@ function checkbox(attrs: Html, checked: boolean, label: string): Html {
  * The agent dropdown and the repo multiselect (a disclosure holding one checkbox per repo; "All"
  * clears the selection). The client navigates to the new URL on change.
  */
-function sessionFilters(repos: readonly string[], selected: readonly string[], tool: AgentTool | null): Html {
+/** "24 hours", "7 days", …, "year": the window as the subtitle and the window selector say it. */
+const WINDOW_TEXT: Record<SessionDays, string> = { 1: "24 hours", 7: "7 days", 30: "30 days", 90: "90 days", 365: "year" };
+
+function sessionFilters(repos: readonly string[], selected: readonly string[], tool: AgentTool | null, days: SessionDays): Html {
   const options = [...new Set([...repos, ...selected])].toSorted();
   const opt = (v: AgentTool | null, label: string) => html`<option value="${v ?? ""}" ${tool === v ? "selected" : ""}>${label}</option>`;
+  const win = (d: SessionDays) => html`<option value="${String(d)}" ${days === d ? "selected" : ""}>Last ${WINDOW_TEXT[d]}</option>`;
   return html`<div class="filters" data-filters>
+    <label>Window <select data-window-select aria-label="Window">${SESSION_WINDOW_DAYS.map(win)}</select></label>
     <label>Agent <select data-tool-select aria-label="Agent">${opt(null, "All agents")}${AGENT_TOOLS.map((t) => opt(t, TOOL_LABELS[t]))}</select></label>
     <details class="dropdown" data-repo-filter data-keep-open="repos"><summary>Repos: ${reposLabel(selected)}</summary>
       <div class="menu" role="group" aria-label="Repos">
@@ -240,8 +245,8 @@ function sessionFilters(repos: readonly string[], selected: readonly string[], t
   </div>`;
 }
 
-function sessionsSubtitle(selected: readonly string[], tool: AgentTool | null): string {
-  const parts = [`Agent activity in the last ${WINDOWS.sessionsDays} days`];
+function sessionsSubtitle(selected: readonly string[], tool: AgentTool | null, days: SessionDays): string {
+  const parts = [`Agent activity in the last ${WINDOW_TEXT[days]}`];
   if (tool !== null) parts.push(TOOL_LABELS[tool]);
   if (selected.length > 0) parts.push(reposLabel(selected));
   return `${parts.join(" · ")}.`;
@@ -375,8 +380,8 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         <section class="panel"><h2>Agent sessions</h2>${sessionsTable(d.sessions, now)}</section>`;
     }
     case "sessions":
-      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted" data-subtitle>${sessionsSubtitle(d.selected, d.tool)}</p>
-        ${sessionFilters(d.repos, d.selected, d.tool)}
+      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted" data-subtitle>${sessionsSubtitle(d.selected, d.tool, d.days)}</p>
+        ${sessionFilters(d.repos, d.selected, d.tool, d.days)}
         ${note}
         ${renderDashboard(d.insights, d.tool)}
         ${renderAgentStorage(d.storage, d.purge)}
