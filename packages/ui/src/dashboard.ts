@@ -24,7 +24,7 @@ function emptyRow(cols: number, text: string): Html {
 
 /** Hit rate = cache_read / (input + cache_read + cache_write), as in agent_insights. */
 function cachePanel(i: Insights, tool: AgentTool | null): Html {
-  return html`<section class="panel" data-panel="cache"><h2>Cache hit rate</h2><div class="stat" data-cache="${tool ?? "all"}"><div class="stat-label">${tool === null ? "All agents" : TOOL_LABELS[tool]}</div><div class="stat-value" data-hit-rate="${i.cache.hit_rate ?? ""}">${formatPct(i.cache.hit_rate)}</div><div class="muted">read ${formatCount(i.cache.read_tokens)} · write ${formatCount(i.cache.write_tokens)}</div></div>
+  return html`<section class="panel" data-panel="cache"><h2>Cache hit rate</h2><div class="stat" data-cache="${tool ?? "all"}"><div class="stat-value" data-hit-rate="${i.cache.hit_rate ?? ""}">${formatPct(i.cache.hit_rate)}</div></div>
     <p class="muted">Cache read tokens ÷ (input + cache read + cache write) tokens.</p></section>`;
 }
 

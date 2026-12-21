@@ -239,13 +239,15 @@ describe("screens on mock data (logic level)", () => {
       skills: [skill],
     };
     const out = renderDashboard({ ...ins, overall: { ...ins.overall, insights: ci } }, "claude-code").value;
-    expect(out).toContain('<div class="stat" data-cache="claude-code"><div class="stat-label">Claude Code</div><div class="stat-value" data-hit-rate="0.8123">81.2%</div><div class="muted">read 8,123 · write 77</div></div>');
+    expect(out).toContain('<div class="stat" data-cache="claude-code"><div class="stat-value" data-hit-rate="0.8123">81.2%</div></div>');
+    expect(out).not.toContain("read 8,123");
     expect(out).toContain('<tr class="sub" data-split="subagent:Explore"><td>Explore</td><td class="num">11</td><td class="num">22</td><td class="num">33</td><td class="num">44</td><td class="num">$0.50</td></tr>');
     expect(out).toContain('data-skill="pdf"><td>pdf</td><td class="num">4</td><td class="num">75.0%</td><td class="num">25.0%</td>');
     expect(out).not.toContain("No skill use recorded yet.");
     expect(out).not.toContain("Codex reports no subagent split.");
     const allOut = renderDashboard(ins, null).value;
-    expect(allOut).toContain('data-cache="all"><div class="stat-label">All agents</div>');
+    expect(allOut).toContain('<div class="stat" data-cache="all"><div class="stat-value"');
+    expect(allOut).not.toContain('<div class="stat-label">All agents</div>');
     expect(allOut).toContain("A tool name both agents report (an MCP tool, say) is one row.");
   });
 
