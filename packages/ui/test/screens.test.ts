@@ -163,33 +163,32 @@ describe("screens on mock data (logic level)", () => {
     expect(page).toContain(`href="${UI_PATHS.sessions}?repo=fixture"`);
   });
 
-  it("the selectors sit under the heading: an agent dropdown and a repo multiselect whose summary says All, the name, or N repos; the subtitle names the selection", async () => {
+  it("the selectors sit under the heading: an agent dropdown and a repo multiselect whose summary says All, the name, or N repos; no subtitle (the selectors say it)", async () => {
     const mock = await createMock({ now: NOW });
     const api = inProcess(mock);
     const render = async (q: string): Promise<string> => renderScreen(await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}${q}`), NOW), NOW).value;
     const all = await render("");
-    expect(all).toContain('<p class="muted" data-subtitle>Agent activity in the last 30 days.</p>');
+    expect(all).not.toContain("data-subtitle");
+    expect(all).not.toContain("Agent activity in the last");
     expect(all).toContain("<summary>Repos: All</summary>");
     expect(all).toContain('<input type="checkbox" data-repo-all checked> All');
     const filters = all.slice(all.indexOf("data-filters"), all.indexOf("</details>"));
     expect(attr(filters, "value")).toEqual(["1", "7", "30", "90", "365", "", "claude-code", "codex", "fixture", "scaffold"]);
     expect(all).toContain('<option value="" selected>All agents</option>');
-    const order = ["data-screen-title", "data-subtitle", "data-filters", 'data-panel="cache"'].map((m) => all.indexOf(m));
+    const order = ["data-screen-title", "data-filters", 'data-panel="cache"'].map((m) => all.indexOf(m));
     expect(order).toEqual(order.toSorted((x, y) => x - y));
     const one = await render("?tool=claude-code&repo=fixture");
-    expect(one).toContain('<p class="muted" data-subtitle>Agent activity in the last 30 days · Claude Code · fixture.</p>');
     expect(one).toContain("<summary>Repos: fixture</summary>");
     expect(one).toContain('<input type="checkbox" data-repo-all > All');
     expect(one).toContain('<input type="checkbox" name="repo" value="fixture" checked>');
     expect(one).toContain('<input type="checkbox" name="repo" value="scaffold" >');
     expect(one).toContain('<option value="claude-code" selected>Claude Code</option>');
     const two = await render("?tool=codex&repo=fixture&repo=scaffold");
-    expect(two).toContain('<p class="muted" data-subtitle>Agent activity in the last 30 days · Codex · 2 repos.</p>');
     expect(two).toContain("<summary>Repos: 2 repos</summary>");
     expect(two).toMatch(/<details class="dropdown" data-repo-filter data-keep-open="repos">/);
   });
 
-  it("a window selector (default last 30 days) sets the screen's window for the list and the dashboard, and the subtitle says it", async () => {
+  it("a window selector (default last 30 days) sets the screen's window for the list and the dashboard, and the selector shows it", async () => {
     const mock = await createMock({ now: NOW });
     const api = inProcess(mock);
     const def = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
@@ -205,7 +204,7 @@ describe("screens on mock data (logic level)", () => {
       expect(d.days).toBe(days);
       expect(d.insights.from).toBe(new Date(NOW.getTime() - days * 86_400_000).toISOString());
       const out = renderScreen(d, NOW).value;
-      expect(out).toContain(`<p class="muted" data-subtitle>Agent activity in the last ${text} · Codex.</p>`);
+      expect(out).not.toContain("data-subtitle");
       expect(out).toContain(`<option value="${days}" selected>Last ${text}</option>`);
     }
   });

@@ -225,7 +225,7 @@ function checkbox(attrs: Html, checked: boolean, label: string): Html {
  * The agent dropdown and the repo multiselect (a disclosure holding one checkbox per repo; "All"
  * clears the selection). The client navigates to the new URL on change.
  */
-/** "24 hours", "7 days", …, "year": the window as the subtitle and the window selector say it. */
+/** "24 hours", "7 days", …, "year": the window as the window selector says it. */
 const WINDOW_TEXT: Record<SessionDays, string> = { 1: "24 hours", 7: "7 days", 30: "30 days", 90: "90 days", 365: "year" };
 
 function sessionFilters(repos: readonly string[], selected: readonly string[], tool: AgentTool | null, days: SessionDays): Html {
@@ -243,13 +243,6 @@ function sessionFilters(repos: readonly string[], selected: readonly string[], t
       </div>
     </details>
   </div>`;
-}
-
-function sessionsSubtitle(selected: readonly string[], tool: AgentTool | null, days: SessionDays): string {
-  const parts = [`Agent activity in the last ${WINDOW_TEXT[days]}`];
-  if (tool !== null) parts.push(TOOL_LABELS[tool]);
-  if (selected.length > 0) parts.push(reposLabel(selected));
-  return `${parts.join(" · ")}.`;
 }
 
 function sessionsTable(items: readonly SessionListItem[], now: Date): Html {
@@ -380,7 +373,7 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         <section class="panel"><h2>Agent sessions</h2>${sessionsTable(d.sessions, now)}</section>`;
     }
     case "sessions":
-      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted" data-subtitle>${sessionsSubtitle(d.selected, d.tool, d.days)}</p>
+      return html`<h1 data-screen-title>Coding Sessions</h1>
         ${sessionFilters(d.repos, d.selected, d.tool, d.days)}
         ${note}
         ${renderDashboard(d.insights, d.tool)}

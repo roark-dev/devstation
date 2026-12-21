@@ -198,7 +198,7 @@ describe("M6 in Chrome", () => {
     await page.selectOption("[data-tool-select]", "codex");
     await page.waitForSelector('[data-cache="codex"]');
     expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex`);
-    expect(await page.textContent("[data-subtitle]")).toBe("Agent activity in the last 30 days · Codex.");
+    expect(await page.locator("[data-subtitle]").count()).toBe(0);
     expect(await page.locator("[data-no-skills]").count()).toBe(1);
     expect(await page.locator('[data-tool="Bash"]').count()).toBe(0);
     expect(await page.locator("[data-session]").evaluateAll((rows) => rows.map((r) => r.querySelector("td:nth-child(2)")?.textContent))).toEqual(["codex"]);
@@ -213,24 +213,23 @@ describe("M6 in Chrome", () => {
     await page.check('[data-repo-filter] input[value="scaffold"]');
     await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: 2 repos");
     expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex&repo=fixture&repo=scaffold`);
-    expect(await page.textContent("[data-subtitle]")).toBe("Agent activity in the last 30 days · Codex · 2 repos.");
     expect(await page.locator("[data-session]").count()).toBe(1);
     await page.check("[data-repo-filter] input[data-repo-all]");
     await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: All");
     expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex`);
     // The window selector keeps the agent and repos and changes the window.
     await page.selectOption("[data-window-select]", "7");
-    await page.waitForFunction(() => document.querySelector("[data-subtitle]")?.textContent === "Agent activity in the last 7 days · Codex.");
+    await page.waitForSelector('[data-window-select] option[value="7"][selected]', { state: "attached" });
     expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex&days=7`);
     await page.selectOption("[data-window-select]", "30");
-    await page.waitForFunction(() => document.querySelector("[data-subtitle]")?.textContent === "Agent activity in the last 30 days · Codex.");
+    await page.waitForSelector('[data-window-select] option[value="30"][selected]', { state: "attached" });
     expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex`);
     // A click elsewhere closes the dropdown.
     await page.click("h1");
     expect(await page.locator("[data-repo-filter][open]").count()).toBe(0);
     // Back restores the earlier window, then the earlier repo selection.
     await page.goBack();
-    await page.waitForFunction(() => document.querySelector("[data-subtitle]")?.textContent === "Agent activity in the last 7 days · Codex.");
+    await page.waitForSelector('[data-window-select] option[value="7"][selected]', { state: "attached" });
     expect(await page.$eval("[data-window-select]", (el) => (el instanceof HTMLSelectElement ? el.value : null))).toBe("7");
     await page.goBack();
     await page.goBack();
