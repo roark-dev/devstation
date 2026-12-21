@@ -2,6 +2,7 @@
 import { StorageSnapshotSchema, storageSnapshotKey, type ModuleDeps, type ReadPathModule } from "@devstation/contracts";
 import { worktreeActivity } from "./activity.ts";
 import { Indexer, type IndexerOptions } from "./indexer.ts";
+import type { SessionLocator } from "./locate.ts";
 import { createMcpHttpHandler } from "./mcp.ts";
 import { Queries } from "./queries.ts";
 import { StorageAccountant } from "./storage.ts";
@@ -9,6 +10,11 @@ import { getJson } from "./store-json.ts";
 
 export interface ReadPathOptions {
   indexer?: Partial<IndexerOptions>;
+  /**
+   * Finds session locations in the agents' own logs. None (the default here): locations come from
+   * OTel tags only. The daemon passes `logLocator` over the real home (`homeLocator`).
+   */
+  locator?: SessionLocator | null;
 }
 
 export interface ReadPath extends ReadPathModule {
@@ -18,7 +24,7 @@ export interface ReadPath extends ReadPathModule {
 
 export function createReadPathModule(deps: ModuleDeps, opts: ReadPathOptions = {}): ReadPath {
   const { store, clock, log, config } = deps;
-  const indexer = new Indexer({ store, clock, log }, opts.indexer);
+  const indexer = new Indexer({ store, clock, log, locator: opts.locator ?? null }, opts.indexer);
   const queries = new Queries({ store, clock, config, log });
   const storage = new StorageAccountant({ store, clock, config });
 

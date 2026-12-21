@@ -91,7 +91,6 @@ export function emptyAgg(): SessionAgg {
     by_model: {},
     cost_source: {},
     by_source: {},
-    by_model_worktree: {},
     prompts: 0,
     commands: 0,
     tool_calls: 0,
@@ -145,7 +144,6 @@ export function foldRecord(a: SessionAgg, f: Facts, row: NormalizedTokenRow | nu
     addTo(a.by_model, row.model, t);
     a.cost_source[row.model] = combineCostSource(a.cost_source[row.model] ?? null, row.cost_source);
     addTo(a.by_source, f.querySource ?? NONE, t);
-    addTo(a.by_model_worktree, JSON.stringify([row.model, row.worktree]), t);
   }
   switch (f.kind) {
     case "prompt":
@@ -250,7 +248,6 @@ export function mergeInto(t: SessionAgg, s: SessionAgg): void {
   mergeTotalsMap(t.by_model, s.by_model);
   for (const [k, v] of Object.entries(s.cost_source)) t.cost_source[k] = combineCostSource(t.cost_source[k] ?? null, v);
   mergeTotalsMap(t.by_source, s.by_source);
-  mergeTotalsMap(t.by_model_worktree, s.by_model_worktree);
   t.prompts += s.prompts;
   t.commands += s.commands;
   t.tool_calls += s.tool_calls;
@@ -305,7 +302,6 @@ export function canonicalAgg(a: SessionAgg): SessionAgg {
     by_model: sortRec(a.by_model),
     cost_source: sortRec(a.cost_source),
     by_source: sortRec(a.by_source),
-    by_model_worktree: sortRec(a.by_model_worktree),
     subagents: sortRec(a.subagents),
     cache: { ...a.cache, outcomes: sortRec(a.cache.outcomes), miss_causes: sortRec(a.cache.miss_causes) },
     ttft_ms: canonicalHist(a.ttft_ms),
@@ -475,12 +471,4 @@ export function toInsights(a: SessionAgg): Insights {
 /** Rounds a USD amount for display fields derived by division. */
 export function usd(v: number): number {
   return roundCost(v);
-}
-
-/** `by_model_worktree` split back into its [model, worktree] pairs. */
-export function modelWorktreeTotals(a: SessionAgg): { model: string; worktree: string | null; totals: TokenTotals }[] {
-  return Object.entries(a.by_model_worktree).map(([k, totals]) => {
-    const [model, worktree] = JSON.parse(k) as [string, string | null];
-    return { model, worktree, totals };
-  });
 }

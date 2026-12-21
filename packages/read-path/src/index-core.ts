@@ -6,10 +6,12 @@
 import {
   INDEX_FORMAT_VERSION,
   RESOURCE_ATTRS,
+  SPEND_ROLLUP_VERSION,
   isoDay,
   sanitizeSegment,
   zeroTotals,
   type AgentTool,
+  type LocationSource,
   type NormalizedTokenRow,
   type SessionAgg,
   type SessionDetail,
@@ -30,6 +32,7 @@ export interface SessionDelta {
   tool: AgentTool;
   session_id: string;
   service_name: string | null;
+  /** The records' `devstation.worktree` / `devstation.repo` tags (least value). */
   worktree: string | null;
   repo: string | null;
   /** Epoch ms; first record time and last record end (time + duration). */
@@ -220,8 +223,9 @@ export function applyDelta(detail: SessionDetail | null, d: SessionDelta, nowIso
     tool: d.tool,
     session_id: d.session_id,
     service_name: d.service_name ?? d.tool,
-    worktree: d.worktree,
-    repo: d.repo,
+    otel_worktree: d.worktree,
+    otel_repo: d.repo,
+    location: null,
     started_at: new Date(d.first_at).toISOString(),
     last_seen_at: new Date(d.last_at).toISOString(),
     entries: [],
@@ -238,8 +242,8 @@ export function applyDelta(detail: SessionDetail | null, d: SessionDelta, nowIso
   if (detail !== null) {
     out.session_id = minStr(detail.session_id, d.session_id) ?? d.session_id;
     out.service_name = minStr(detail.service_name, d.service_name) ?? d.tool;
-    out.worktree = minStr(detail.worktree, d.worktree);
-    out.repo = minStr(detail.repo, d.repo);
+    out.otel_worktree = minStr(detail.otel_worktree, d.worktree);
+    out.otel_repo = minStr(detail.otel_repo, d.repo);
     out.started_at = new Date(Math.min(Date.parse(detail.started_at), d.first_at)).toISOString();
     out.last_seen_at = new Date(Math.max(Date.parse(detail.last_seen_at), d.last_at)).toISOString();
   }
@@ -270,16 +274,42 @@ export function lifetimeAgg(detail: SessionDetail): SessionAgg {
   return mergeAll(Object.values(detail.hours));
 }
 
+/** A session's effective location. */
+export interface EffectiveLocation {
+  worktree: string | null;
+  repo: string | null;
+  branch: string | null;
+  source: LocationSource | null;
+}
+
+/**
+ * Precedence: each of worktree and repo comes from the session's OTel tag when present, else from
+ * the session log; the branch only exists in the log. `source` is `otel` when any tag is present.
+ */
+export function effectiveLocation(d: Pick<SessionDetail, "otel_worktree" | "otel_repo" | "location">): EffectiveLocation {
+  const l = d.location;
+  const tagged = d.otel_worktree !== null || d.otel_repo !== null;
+  return {
+    worktree: d.otel_worktree ?? l?.worktree ?? null,
+    repo: d.otel_repo ?? l?.repo ?? null,
+    branch: l?.branch ?? null,
+    source: tagged ? "otel" : (l?.source ?? null),
+  };
+}
+
 /** The compact summary written next to the detail, for listing. */
 export function summarize(detail: SessionDetail): SessionSummary {
   const a = lifetimeAgg(detail);
+  const loc = effectiveLocation(detail);
   return {
     schema_version: INDEX_FORMAT_VERSION,
     tool: detail.tool,
     session_id: detail.session_id,
     service_name: detail.service_name,
-    worktree: detail.worktree,
-    repo: detail.repo,
+    worktree: loc.worktree,
+    repo: loc.repo,
+    branch: loc.branch,
+    location_source: loc.source,
     started_at: detail.started_at,
     last_seen_at: detail.last_seen_at,
     prompt_count: a.prompts,
@@ -301,11 +331,15 @@ export function summarize(detail: SessionDetail): SessionSummary {
 /** day (YYYY-MM-DD) -> row key -> row */
 export type RollupDays = Map<string, Map<string, SpendRollupRow>>;
 
-export function rollupRowKey(r: Pick<SpendRollupRow, "tool" | "model" | "session_id" | "worktree">): string {
-  return JSON.stringify([r.tool, r.model, r.session_id, r.worktree]);
+export function rollupRowKey(r: Pick<SpendRollupRow, "tool" | "model" | "session_id">): string {
+  return JSON.stringify([r.tool, r.model, r.session_id]);
 }
 
-export function addRows(days: RollupDays, rows: readonly NormalizedTokenRow[]): Set<string> {
+/** The location a session's rollup rows carry. */
+export type RowLocation = Pick<EffectiveLocation, "worktree" | "repo">;
+
+/** Adds token rows of one session, labelled with the session's location. */
+export function addRows(days: RollupDays, rows: readonly NormalizedTokenRow[], loc: RowLocation): Set<string> {
   const touched = new Set<string>();
   for (const r of rows) {
     const day = isoDay(new Date(r.at));
@@ -323,9 +357,23 @@ export function addRows(days: RollupDays, rows: readonly NormalizedTokenRow[]): 
       tool: r.tool,
       model: r.model,
       session_id: r.session_id,
-      worktree: r.worktree,
+      worktree: loc.worktree,
+      repo: loc.repo,
       cost_source: combineCostSource(prev?.cost_source ?? null, r.cost_source),
     });
+  }
+  return touched;
+}
+
+/** Sets the location on every row of a session in the loaded days; returns the days that changed. */
+export function labelSessionRows(days: RollupDays, tool: AgentTool, sessionKey: string, loc: RowLocation): Set<string> {
+  const touched = new Set<string>();
+  for (const [day, m] of days) {
+    for (const [k, r] of m) {
+      if (!sameSession(r, tool, sessionKey) || (r.worktree === loc.worktree && r.repo === loc.repo)) continue;
+      m.set(k, { ...r, worktree: loc.worktree, repo: loc.repo });
+      touched.add(day);
+    }
   }
   return touched;
 }
@@ -374,7 +422,7 @@ export function rollupMatchesDetail(byModel: Map<string, TokenTotals>, detail: S
 
 export function rollupFromRows(date: string, rows: Map<string, SpendRollupRow>, nowIso: string): SpendRollup {
   return {
-    schema_version: 1,
+    schema_version: SPEND_ROLLUP_VERSION,
     date,
     rows: [...rows.entries()].toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r),
     updated_at: nowIso,

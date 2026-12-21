@@ -13,6 +13,11 @@
  * earlier pass died between the two writes, and the session is recomputed from its raw entries.
  * Summaries are rewritten from the detail whenever they disagree. So a restart at any point never
  * double counts and never loses a record.
+ *
+ * Location. A session without a log location is looked up (`SessionLocator`) when a pass applies new
+ * records to it, and on rebuild; a found location is kept in the detail from then on (a rebuild
+ * carries it over), so it outlives the agent's log. Rollup rows carry the session's effective
+ * location (`effectiveLocation`) and are relabelled when it changes.
  */
 import {
   AGENT_TOOLS,
@@ -22,7 +27,9 @@ import {
   INDEX_FORMAT_VERSION,
   INDEX_SESSION_PREFIX,
   INDEX_SPEND_PREFIX,
+  SPEND_ROLLUP_VERSION,
   SessionDetailSchema,
+  SessionLocationSchema,
   SessionSummarySchema,
   SpendRollupSchema,
   TRACE_MAP_KEY,
@@ -36,21 +43,25 @@ import {
   type Checkpoint,
   type Clock,
   type Logger,
+  type NormalizedTokenRow,
   type SessionDetail,
+  type SessionLocation,
   type StoreClient,
   type SpendRollupRow,
   type StoreObject,
   type TraceMap,
 } from "@devstation/contracts";
-import { decodeObject, type DecodedRecord } from "./decode.ts";
+import { decodeObject, parseObjectJson, type DecodedRecord } from "./decode.ts";
 import {
   addRows,
   applyDelta,
   buildDelta,
   canonicalDetail,
   daysBetween,
+  effectiveLocation,
   entryIndexes,
   hasEntry,
+  labelSessionRows,
   partition,
   removeSessionRows,
   rollupFromRows,
@@ -62,7 +73,12 @@ import {
   type RollupDays,
   type SessionDelta,
 } from "./index-core.ts";
-import { compareRawKeys, getJson, hourStartMs, indexFormatOf, putJson } from "./store-json.ts";
+import type { SessionLocator } from "./locate.ts";
+import { compareRawKeys, getIndexJson, getJson, hourStartMs, indexFormatOf, putJson } from "./store-json.ts";
+import { z } from "zod";
+
+/** Just the location of a stored detail of the current format (rebuild carries it over). */
+const StoredLocationSchema = z.object({ schema_version: z.literal(INDEX_FORMAT_VERSION), location: SessionLocationSchema.nullable() });
 
 /** Signals the indexer reads. Metrics carry no per-session records worth indexing. */
 const INDEXED_SIGNALS = ["logs", "traces"] as const;
@@ -90,6 +106,8 @@ export interface IndexerDeps {
   store: StoreClient;
   clock: Clock;
   log: Logger;
+  /** Finds a session's location in the agent's own log; none: locations come from OTel tags only. */
+  locator?: SessionLocator | null;
 }
 
 interface Located {
@@ -347,6 +365,21 @@ export class Indexer {
     return { detail: out, deltas };
   }
 
+  private async locate(detail: SessionDetail): Promise<SessionLocation | null> {
+    return (await this.deps.locator?.locate(detail.tool, detail.session_id)) ?? null;
+  }
+
+  /** The location in the stored detail of this format, if any (unreadable or older details: none). */
+  private async storedLocation(detail: SessionDetail): Promise<SessionLocation | null> {
+    const bytes = await this.deps.store.get(sessionDetailKey(detail.tool, detail.session_id));
+    if (bytes === null) return null;
+    try {
+      return StoredLocationSchema.parse(parseObjectJson(bytes)).location;
+    } catch {
+      return null;
+    }
+  }
+
   private async loadTraceMap(nowIso: string): Promise<TraceMap> {
     return (await getJson(this.deps.store, TRACE_MAP_KEY, TraceMapSchema)) ?? emptyTraceMap(nowIso);
   }
@@ -375,7 +408,7 @@ export class Indexer {
         for (const day of ds) {
           if (loadedDays.has(day)) continue;
           loadedDays.add(day);
-          const r = await getJson(store, spendRollupKey(new Date(`${day}T00:00:00Z`)), SpendRollupSchema);
+          const r = await getIndexJson(store, spendRollupKey(new Date(`${day}T00:00:00Z`)), SpendRollupSchema, SPEND_ROLLUP_VERSION);
           days.set(day, r === null ? new Map<string, SpendRollupRow>() : rowsFromRollup(r));
         }
       };
@@ -394,20 +427,33 @@ export class Indexer {
         if (!rollupMatchesDetail(sessionRollupByModel(days, tool, sk), detail)) {
           this.deps.log.warn("indexer: rollup and detail disagree, recomputing session", { session: sk });
           const fixed = detail === null ? { detail: null, deltas: [] } : await this.recompute(detail, sk, nowIso);
+          if (fixed.detail !== null && detail !== null) fixed.detail.location = detail.location;
           await loadDays([...detailDays(fixed.detail), ...deltaDays(fixed.deltas)]);
           for (const d of removeSessionRows(days, tool, sk)) dirtyDays.add(d);
-          for (const d of fixed.deltas) for (const day of addRows(days, d.rows)) dirtyDays.add(day);
+          const loc = fixed.detail === null ? { worktree: null, repo: null } : effectiveLocation(fixed.detail);
+          for (const d of fixed.deltas) for (const day of addRows(days, d.rows, loc)) dirtyDays.add(day);
           detail = fixed.detail;
           changed = true;
         }
 
+        let applied = false;
+        const newRows: NormalizedTokenRow[] = [];
         for (const delta of items.toSorted((a, b) => compareRawKeys(a.entry.k, b.entry.k))) {
           if (hasEntry(detail, delta.entry)) continue;
           detail = applyDelta(detail, delta, nowIso);
-          for (const day of addRows(days, delta.rows)) dirtyDays.add(day);
+          newRows.push(...delta.rows);
+          applied = true;
           changed = true;
         }
         if (detail === null) continue;
+        // New records: look for the log while the session has no location (bounded by new data).
+        if (applied && detail.location === null) {
+          const found = await this.locate(detail);
+          if (found !== null) detail.location = found;
+        }
+        const loc = effectiveLocation(detail);
+        for (const day of addRows(days, newRows, loc)) dirtyDays.add(day);
+        for (const day of labelSessionRows(days, tool, sk, loc)) dirtyDays.add(day);
         const summaryKey = sessionSummaryKey(new Date(detail.started_at), detail.tool, detail.session_id);
         if (!changed) {
           // A crash between the detail and the summary write leaves the summary behind: rewrite it.
@@ -430,7 +476,7 @@ export class Indexer {
         await putJson(store, key, summarize(detail));
         if (previousKey !== undefined && previousKey !== key) await store.delete([previousKey]);
         sessionMap.set(sk, key);
-        this.recent.set(sk, { tool: detail.tool, session_id: detail.session_id, worktree: detail.worktree, last_seen_at: detail.last_seen_at });
+        this.recent.set(sk, { tool: detail.tool, session_id: detail.session_id, worktree: effectiveLocation(detail).worktree, last_seen_at: detail.last_seen_at });
       }
       // The trace map only changes when objects were read.
       if (batch.length > 0) await putJson(store, TRACE_MAP_KEY, { ...tm, updated_at: nowIso });
@@ -453,12 +499,17 @@ export class Indexer {
       const days: RollupDays = new Map();
       for (const [sk, items] of bySession) {
         let detail: SessionDetail | null = null;
+        const rows: NormalizedTokenRow[] = [];
         for (const delta of items.toSorted((a, b) => compareRawKeys(a.entry.k, b.entry.k))) {
           if (hasEntry(detail, delta.entry)) continue;
           detail = applyDelta(detail, delta, nowIso);
-          addRows(days, delta.rows);
+          rows.push(...delta.rows);
         }
-        if (detail !== null) details.set(sk, detail);
+        if (detail === null) continue;
+        // A location found earlier is kept (its log may be gone); otherwise look now.
+        detail.location = (await this.storedLocation(detail)) ?? (await this.locate(detail));
+        addRows(days, rows, effectiveLocation(detail));
+        details.set(sk, detail);
       }
       const written = new Set<string>();
       for (const day of [...days.keys()].toSorted()) {
@@ -478,7 +529,7 @@ export class Indexer {
         await putJson(store, key, summarize(d));
         written.add(key);
         map.set(sk, key);
-        this.recent.set(sk, { tool: d.tool, session_id: d.session_id, worktree: d.worktree, last_seen_at: d.last_seen_at });
+        this.recent.set(sk, { tool: d.tool, session_id: d.session_id, worktree: effectiveLocation(d).worktree, last_seen_at: d.last_seen_at });
       }
       const stale = [...(await store.list(INDEX_AGENT_PREFIX)), ...(await store.list(INDEX_SPEND_PREFIX)), ...(await store.list(INDEX_SESSION_PREFIX))]
         .map((o) => o.key)

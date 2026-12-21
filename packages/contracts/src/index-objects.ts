@@ -66,8 +66,34 @@ export function zeroTotals(): TokenTotals {
   };
 }
 
-/** Index format version. A store indexed by an older format must be rebuilt (`devstation index rebuild`). */
-export const INDEX_FORMAT_VERSION = 2;
+/**
+ * Index format version. A store indexed by an older format must be rebuilt (`devstation index rebuild`).
+ * 3: session location (`SessionDetail.location`, effective repo/worktree/branch on summaries and rollups).
+ */
+export const INDEX_FORMAT_VERSION = 3;
+
+/** Where a session's location came from: the `devstation.*` OTel tags, or the agent's own session log. */
+export const LocationSourceSchema = z.enum(["otel", "claude-code-log", "codex-log"]);
+export type LocationSource = z.infer<typeof LocationSourceSchema>;
+
+/**
+ * A session's location as read from the agent's local session log (Claude Code
+ * `~/.claude/projects/<dir>/<session>.jsonl`, Codex `~/.codex/sessions/.../rollout-*-<id>.jsonl`), from the
+ * folder the session started in. Names only, never paths: the index may live in a remote bucket.
+ * - `repo`: folder name of the main checkout (git common dir), so every worktree of a repo groups together;
+ *   null when the folder is not (or no longer) a git checkout and no Devstation worktree claims it.
+ * - `worktree`: the Devstation worktree id when the folder is a Devstation-managed worktree, else the
+ *   folder name of the worktree's top level (the folder itself when it is not a git checkout).
+ * - `branch`: the branch the log recorded at the start (Claude `gitBranch`, Codex `git.branch`), else the
+ *   folder's current branch; null when detached or unknown.
+ */
+export const SessionLocationSchema = z.object({
+  repo: z.string().nullable(),
+  worktree: z.string().nullable(),
+  branch: z.string().nullable(),
+  source: z.enum(["claude-code-log", "codex-log"]),
+});
+export type SessionLocation = z.infer<typeof SessionLocationSchema>;
 
 export const CostSourceSchema = z.enum(["reported", "computed", "mixed", "unknown"]);
 export type CostSource = z.infer<typeof CostSourceSchema>;
@@ -111,8 +137,6 @@ export const SessionAggSchema = z.object({
   cost_source: z.record(z.string(), CostSourceSchema),
   /** Token totals by Claude `query_source` (`repl_main_thread`, `agent:…`, `agent_summary`, …); `(none)` when absent. */
   by_source: z.record(z.string(), TokenTotalsSchema),
-  /** Token totals by `JSON.stringify([model, worktree])` (the record's `devstation.worktree`, null when absent). */
-  by_model_worktree: z.record(z.string(), TokenTotalsSchema),
   prompts: count,
   /** Slash commands sent as prompts (Claude `user_prompt` with `command_name`, e.g. /compact). */
   commands: count,
@@ -162,8 +186,14 @@ export const SessionDetailSchema = z.object({
   tool: AgentToolSchema,
   session_id: z.string(),
   service_name: z.string(),
-  worktree: z.string().nullable(),
-  repo: z.string().nullable(),
+  /** The records' `devstation.worktree` / `devstation.repo` OTel tags (least value when they differ). */
+  otel_worktree: z.string().nullable(),
+  otel_repo: z.string().nullable(),
+  /**
+   * From the agent's session log; null until found. Kept once found (also across rebuilds), so it
+   * survives the agent deleting old logs. The OTel tags win over it field by field.
+   */
+  location: SessionLocationSchema.nullable(),
   started_at: isoTime,
   last_seen_at: isoTime,
   /** Sorted by key, then trace (null first). Applying an object is idempotent per entry. */
@@ -182,8 +212,12 @@ export const SessionSummarySchema = z.object({
   session_id: z.string(),
   /** `service.name` as received, e.g. `claude-code` or `codex_exec`. */
   service_name: z.string(),
+  /** Effective location: each field from the OTel tag when present, else from the session log. */
   worktree: z.string().nullable(),
   repo: z.string().nullable(),
+  branch: z.string().nullable(),
+  /** `otel` when any OTel location tag is present, else the log it came from; null when unknown. */
+  location_source: LocationSourceSchema.nullable(),
   started_at: isoTime,
   last_seen_at: isoTime,
   /** User prompts, slash commands excluded. */
@@ -218,19 +252,23 @@ export const TraceMapSchema = z.object({
 });
 export type TraceMap = z.infer<typeof TraceMapSchema>;
 
-/** One row per (tool, model, session, worktree) for the day. */
+/** Format of the daily spend rollups (2: session location on every row). */
+export const SPEND_ROLLUP_VERSION = 2;
+
+/** One row per (tool, model, session) for the day. `worktree` and `repo` are the session's effective location. */
 export const SpendRollupRowSchema = TokenTotalsSchema.extend({
   tool: AgentToolSchema,
   model: z.string(),
   session_id: z.string(),
   worktree: z.string().nullable(),
+  repo: z.string().nullable(),
   cost_source: CostSourceSchema,
 });
 export type SpendRollupRow = z.infer<typeof SpendRollupRowSchema>;
 
 /** `index/spend/<YYYY>/<MM>/<DD>.json`, by event day (UTC). */
 export const SpendRollupSchema = z.object({
-  schema_version: z.literal(1),
+  schema_version: z.literal(SPEND_ROLLUP_VERSION),
   date: z.iso.date(),
   rows: z.array(SpendRollupRowSchema),
   updated_at: isoTime,

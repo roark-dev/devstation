@@ -13,7 +13,7 @@
  */
 import { z } from "zod";
 import { CANONICAL_EVENT_NAME } from "./canonical.ts";
-import { ErrorCountsSchema, TokenTotalsSchema, AgentToolSchema } from "./index-objects.ts";
+import { ErrorCountsSchema, LocationSourceSchema, TokenTotalsSchema, AgentToolSchema } from "./index-objects.ts";
 
 const isoTime = z.iso.datetime({ offset: true });
 
@@ -39,7 +39,11 @@ const rate = z.number().min(0).max(1).nullable();
 export const TelemetryListInputSchema = z
   .object({
     kind: KindSchema.describe("`agent` lists agent sessions; `app` lists requests and jobs (canonical log lines)."),
-    worktree: z.string().optional().describe("Worktree id. For agent sessions, the `devstation.worktree` tag."),
+    worktree: z
+      .string()
+      .optional()
+      .describe("Worktree id. For agent sessions, the session's worktree: the `devstation.worktree` tag, else the Devstation worktree id or folder name it started in."),
+    repo: z.string().optional().describe("Agent sessions only: the repo (main checkout folder name) the session started in."),
     service: z.string().optional().describe("app: service name; agent: the session's `service.name` (e.g. `claude-code`, `codex_exec`)."),
     tool: AgentToolSchema.optional().describe("Agent tool (kind `agent` only; an error for kind `app`)."),
     ...Window,
@@ -49,14 +53,18 @@ export const TelemetryListInputSchema = z
   })
   .strict()
   .refine(windowOrdered, WINDOW_ORDER)
-  .refine((i) => !(i.kind === "app" && i.tool !== undefined), { error: "`tool` applies to kind `agent` only", path: ["tool"] });
+  .refine((i) => !(i.kind === "app" && i.tool !== undefined), { error: "`tool` applies to kind `agent` only", path: ["tool"] })
+  .refine((i) => !(i.kind === "app" && i.repo !== undefined), { error: "`repo` applies to kind `agent` only", path: ["repo"] });
 export type TelemetryListInput = z.input<typeof TelemetryListInputSchema>;
 
 export const SessionListItemSchema = z.object({
   session_id: z.string(),
   tool: AgentToolSchema,
+  /** Where the session started: OTel tags first, else the agent's session log (`location_source`). */
   worktree: z.string().nullable(),
   repo: z.string().nullable(),
+  branch: z.string().nullable(),
+  location_source: LocationSourceSchema.nullable(),
   started_at: isoTime,
   last_seen_at: isoTime,
   duration_ms: z.number().nonnegative(),
@@ -203,6 +211,8 @@ export const SessionViewSchema = z.object({
   service_name: z.string(),
   worktree: z.string().nullable(),
   repo: z.string().nullable(),
+  branch: z.string().nullable(),
+  location_source: LocationSourceSchema.nullable(),
   started_at: isoTime,
   last_seen_at: isoTime,
   duration_ms: count,
@@ -373,14 +383,15 @@ export type TelemetrySearchOutput = z.infer<typeof TelemetrySearchOutputSchema>;
 
 // ---------------------------------------------------------------- token_spend
 
-export const SpendGroupBySchema = z.enum(["session", "tool", "model", "worktree", "day"]);
+export const SpendGroupBySchema = z.enum(["session", "tool", "model", "worktree", "repo", "day"]);
 
 export const TokenSpendInputSchema = z
   .object({
     group_by: SpendGroupBySchema.default("tool"),
     ...Window,
     tool: AgentToolSchema.optional(),
-    worktree: z.string().optional(),
+    worktree: z.string().optional().describe("The session's worktree (see telemetry_list)."),
+    repo: z.string().optional().describe("The session's repo (see telemetry_list)."),
   })
   .strict()
   .refine(windowOrdered, WINDOW_ORDER);
@@ -393,7 +404,7 @@ export const TokenSpendOutputSchema = z.object({
   to: isoTime,
   rows: z.array(
     TokenTotalsSchema.extend({
-      /** Value of the group_by dimension; `(none)` for a null worktree. */
+      /** Value of the group_by dimension; `(none)` for a null worktree or repo. */
       key: z.string(),
       sessions: z.number().int().nonnegative(),
       cost_source: z.enum(["reported", "computed", "mixed", "unknown"]),
@@ -406,7 +417,7 @@ export type TokenSpendOutput = z.infer<typeof TokenSpendOutputSchema>;
 
 // ---------------------------------------------------------------- agent_insights
 
-export const InsightsGroupBySchema = z.enum(["session", "tool", "day", "worktree"]);
+export const InsightsGroupBySchema = z.enum(["session", "tool", "day", "worktree", "repo"]);
 
 export const AgentInsightsInputSchema = z
   .object({
@@ -414,6 +425,7 @@ export const AgentInsightsInputSchema = z
     ...Window,
     tool: AgentToolSchema.optional(),
     worktree: z.string().optional(),
+    repo: z.string().optional(),
     session: z.string().optional().describe("Restrict to one session id."),
     limit: z.number().int().min(1).max(200).default(50),
     cursor: z.string().optional(),
@@ -423,7 +435,7 @@ export const AgentInsightsInputSchema = z
 export type AgentInsightsInput = z.input<typeof AgentInsightsInputSchema>;
 
 export const InsightsRowSchema = z.object({
-  /** Value of the group_by dimension; `(none)` for a null worktree. */
+  /** Value of the group_by dimension; `(none)` for a null worktree or repo. */
   key: z.string(),
   sessions: count,
   prompts: count,
@@ -466,7 +478,7 @@ export type AgentInsightsOutput = z.infer<typeof AgentInsightsOutputSchema>;
 export const MCP_TOOLS = {
   telemetry_list: {
     description:
-      "List agent sessions (kind=agent) or app requests and jobs (kind=app, canonical log lines). Filters stack: kind, worktree, service or tool, time window, status. Agent items carry lifetime totals and the window's totals.",
+      "List agent sessions (kind=agent) or app requests and jobs (kind=app, canonical log lines). Filters stack: kind, worktree, repo, service or tool, time window, status. Agent items carry lifetime totals and the window's totals.",
     input: TelemetryListInputSchema,
     output: TelemetryListOutputSchema,
   },
@@ -482,13 +494,13 @@ export const MCP_TOOLS = {
     output: TelemetrySearchOutputSchema,
   },
   token_spend: {
-    description: "Summarize agent token use and cost, grouped by session, tool, model, worktree or day, over an exact time window.",
+    description: "Summarize agent token use and cost, grouped by session, tool, model, worktree, repo or day, over an exact time window.",
     input: TokenSpendInputSchema,
     output: TokenSpendOutputSchema,
   },
   agent_insights: {
     description:
-      "Agent quality, latency and token efficiency over a time window, grouped by session, tool, day or worktree: cost split main/subagent/side, cache hit rate and writes, time to first token, tool time and failures, rejections, retries, compactions, per-turn cost.",
+      "Agent quality, latency and token efficiency over a time window, grouped by session, tool, day, worktree or repo: cost split main/subagent/side, cache hit rate and writes, time to first token, tool time and failures, rejections, retries, compactions, per-turn cost.",
     input: AgentInsightsInputSchema,
     output: AgentInsightsOutputSchema,
   },

@@ -5,7 +5,9 @@
 import { LEGACY_UI_PATHS, UI_PATHS, matchPath } from "@devstation/contracts";
 
 export type UiRoute =
-  | { screen: "overview" | "sessions" | "appLogs" | "spend" | "settings" | "review" }
+  | { screen: "overview" | "appLogs" | "spend" | "settings" | "review" }
+  /** `repo`: only sessions of that repo (`/sessions?repo=<name>`). */
+  | { screen: "sessions"; repo?: string }
   | { screen: "worktree" | "session" | "trace"; id: string }
   | { screen: "not_found"; path: string };
 
@@ -14,7 +16,7 @@ export function uiPathOf(r: UiRoute): string {
     case "overview":
       return UI_PATHS.overview;
     case "sessions":
-      return UI_PATHS.sessions;
+      return r.repo === undefined ? UI_PATHS.sessions : `${UI_PATHS.sessions}?repo=${encodeURIComponent(r.repo)}`;
     case "appLogs":
       return UI_PATHS.appLogs;
     case "spend":
@@ -69,10 +71,16 @@ export function canonicalPath(pathname: string): string {
   return LEGACY_UI_PATHS[trimSlash(pathname)] ?? pathname;
 }
 
-/** Parses a URL pathname (without query) into a route. Old paths open their new screen. */
-export function parseUiPath(pathname: string): UiRoute {
+/** Parses a URL pathname, with or without its query, into a route. Old paths open their new screen. */
+export function parseUiPath(pathAndQuery: string): UiRoute {
+  const q = pathAndQuery.indexOf("?");
+  const pathname = q >= 0 ? pathAndQuery.slice(0, q) : pathAndQuery;
   const path = trimSlash(canonicalPath(pathname));
   const s = STATIC[path];
+  if (s?.screen === "sessions") {
+    const repo = q >= 0 ? new URLSearchParams(pathAndQuery.slice(q + 1)).get("repo") : null;
+    return repo === null || repo === "" ? { screen: "sessions" } : { screen: "sessions", repo };
+  }
   if (s !== undefined) return s;
   for (const { pattern, screen } of WITH_ID) {
     const id = safeMatch(pattern, path)?.id;

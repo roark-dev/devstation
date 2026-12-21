@@ -16,7 +16,7 @@ import {
 import { expectedCounts, fixtureObjects } from "@devstation/contracts/fixtures";
 import { Indexer } from "../src/indexer.ts";
 import { getJson } from "../src/store-json.ts";
-import { Crash, CrashingStore, FixedClock, indexSnapshot, memStore, putAll, quietLog, synthObject, type SynthCall } from "./helpers.ts";
+import { Crash, CrashingStore, FixedClock, indexSnapshot, memStore, putAll, quietLog, synthObject, tableLocator, type SynthCall } from "./helpers.ts";
 
 const WRITE_AT = new Date("2026-12-18T04:00:00Z");
 const SETTLE = 60_000;
@@ -112,7 +112,8 @@ describe("indexer over the recorded fixtures", () => {
     const store = memStore(clock);
     await putAll(store, fixtures());
     clock.advance(SETTLE);
-    await newIndexer(store, clock).indexOnce();
+    const locator = tableLocator({ [`claude-code/${CLAUDE_SESSION}`]: { repo: "fixture", worktree: "fixture-main", branch: "main" } });
+    await new Indexer({ store, clock, log: quietLog, locator }, { settleMs: SETTLE }).indexOnce();
     const summary = await getJson(store, sessionSummaryKey(new Date("2026-12-18T04:14:58Z"), "claude-code", CLAUDE_SESSION), SessionSummarySchema);
     const detail = await getJson(store, sessionDetailKey("claude-code", CLAUDE_SESSION), SessionDetailSchema);
     expect({ ...summary, updated_at: null }).toEqual({ ...SessionSummarySchema.parse(example("session-summary.json")), updated_at: null });

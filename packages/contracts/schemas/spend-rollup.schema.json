@@ -5,7 +5,7 @@
   "properties": {
     "schema_version": {
       "type": "number",
-      "const": 1
+      "const": 2
     },
     "date": {
       "type": "string",
@@ -75,6 +75,12 @@
               "null"
             ]
           },
+          "repo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "cost_source": {
             "type": "string",
             "enum": [
@@ -98,6 +104,7 @@
           "model",
           "session_id",
           "worktree",
+          "repo",
           "cost_source"
         ],
         "additionalProperties": false

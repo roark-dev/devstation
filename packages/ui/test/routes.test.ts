@@ -9,6 +9,7 @@ const id = fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }).filter((
 const route: fc.Arbitrary<UiRoute> = fc.oneof(
   fc.constant<UiRoute>({ screen: "overview" }),
   fc.constant<UiRoute>({ screen: "sessions" }),
+  id.map((v): UiRoute => ({ screen: "sessions", repo: v })),
   fc.constant<UiRoute>({ screen: "appLogs" }),
   fc.constant<UiRoute>({ screen: "spend" }),
   fc.constant<UiRoute>({ screen: "settings" }),
@@ -38,6 +39,8 @@ describe("UI paths", () => {
 
   it("tolerates a trailing slash and returns not_found for unknown paths", () => {
     expect(parseUiPath("/sessions/")).toEqual({ screen: "sessions" });
+    expect(parseUiPath("/sessions?repo=alpha")).toEqual({ screen: "sessions", repo: "alpha" });
+    expect(parseUiPath("/sessions?repo=")).toEqual({ screen: "sessions" });
     expect(parseUiPath("/nope")).toEqual({ screen: "not_found", path: "/nope" });
     expect(parseUiPath("/worktrees/")).toEqual({ screen: "not_found", path: "/worktrees/" });
     expect(parseUiPath("/worktrees/%E0%A4%A")).toEqual({ screen: "not_found", path: "/worktrees/%E0%A4%A" });

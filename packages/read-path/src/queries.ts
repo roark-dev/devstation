@@ -11,6 +11,7 @@ import {
   AgentInsightsInputSchema,
   INDEX_AGENT_PREFIX,
   INDEX_FORMAT_VERSION,
+  SPEND_ROLLUP_VERSION,
   SessionDetailSchema,
   NotFoundError,
   RESOURCE_ATTRS,
@@ -69,7 +70,6 @@ import {
   histQuantile,
   mergeAll,
   mergeInto,
-  modelWorktreeTotals,
   toInsights,
   toolFailureRate,
 } from "./agg.ts";
@@ -79,7 +79,7 @@ import { daysBetween, lifetimeAgg, sessionKeyOf } from "./index-core.ts";
 import { loadSessionMap } from "./indexer.ts";
 import { classify, eventNameOf, sessionIdOf, tokenRow } from "./normalize.ts";
 import { RecordCache, decodePosCursor, encodePosCursor, recordsAfter, windowHours, type SessionRecord } from "./session-read.ts";
-import { discoverSignalPrefixes, getIndexJson, getJson, hourStartMs } from "./store-json.ts";
+import { discoverSignalPrefixes, getIndexJson, hourStartMs } from "./store-json.ts";
 import { addTotals, combineCostSource, pickTotals, totalsOfRow, type CostSource } from "./totals.ts";
 import { z } from "zod";
 
@@ -300,6 +300,8 @@ export class Queries {
       tool: s.tool,
       worktree: s.worktree,
       repo: s.repo,
+      branch: s.branch,
+      location_source: s.location_source,
       started_at: s.started_at,
       last_seen_at: s.last_seen_at,
       duration_ms: Math.max(0, Date.parse(s.last_seen_at) - Date.parse(s.started_at)),
@@ -329,6 +331,7 @@ export class Queries {
     if (input.kind === "agent") {
       const found = (await this.summariesOverlapping(w, input.tool === undefined ? AGENT_TOOLS : [input.tool])).filter(({ summary: s }) => {
         if (input.worktree !== undefined && s.worktree !== input.worktree) return false;
+        if (input.repo !== undefined && s.repo !== input.repo) return false;
         if (input.service !== undefined && s.service_name !== input.service) return false;
         if (input.status === "error" && s.error_count === 0) return false;
         if (input.status === "ok" && s.error_count > 0) return false;
@@ -438,6 +441,8 @@ export class Queries {
       service_name: s.service_name,
       worktree: s.worktree,
       repo: s.repo,
+      branch: s.branch,
+      location_source: s.location_source,
       started_at: s.started_at,
       last_seen_at: s.last_seen_at,
       duration_ms: Math.max(0, Date.parse(s.last_seen_at) - Date.parse(s.started_at)),
@@ -651,41 +656,51 @@ export class Queries {
       prev.source = combineCostSource(prev.source, source);
       groups.set(g, prev);
     };
-    const groupKey = (tool: AgentTool, sessionId: string, model: string, worktree: string | null, day: string): string =>
+    interface Where {
+      worktree: string | null;
+      repo: string | null;
+    }
+    const groupKey = (tool: AgentTool, sessionId: string, model: string, where: Where, day: string): string =>
       input.group_by === "session" ? sessionId
       : input.group_by === "tool" ? tool
       : input.group_by === "model" ? model
-      : input.group_by === "worktree" ? (worktree ?? NONE)
+      : input.group_by === "worktree" ? (where.worktree ?? NONE)
+      : input.group_by === "repo" ? (where.repo ?? NONE)
       : day;
+    // Rows carry the session's location, so the filters and groups are per session.
     const rollup = async (day: string) => {
       const key = spendRollupKey(new Date(`${day}T00:00:00Z`));
-      const r = await getJson(this.deps.store, key, SpendRollupSchema);
+      const r = await getIndexJson(this.deps.store, key, SpendRollupSchema, SPEND_ROLLUP_VERSION);
       if (r !== null) sourceKeys.add(key);
-      return (r?.rows ?? []).filter((row) => (input.tool === undefined || row.tool === input.tool) && (input.worktree === undefined || row.worktree === input.worktree));
+      return (r?.rows ?? []).filter(
+        (row) =>
+          (input.tool === undefined || row.tool === input.tool) &&
+          (input.worktree === undefined || row.worktree === input.worktree) &&
+          (input.repo === undefined || row.repo === input.repo),
+      );
     };
     // Whole UTC days inside the window come from the daily rollups.
     const firstFull = dayStart(w.from) === w.from ? w.from : dayStart(w.from) + DAY;
     let fullEnd = firstFull;
     while (fullEnd + DAY - 1 <= w.to) {
       const day = new Date(fullEnd).toISOString().slice(0, 10);
-      for (const row of await rollup(day)) add(groupKey(row.tool, row.session_id, row.model, row.worktree, day), pickTotals(row), `${row.tool}/${row.session_id}`, row.cost_source);
+      for (const row of await rollup(day)) add(groupKey(row.tool, row.session_id, row.model, row, day), pickTotals(row), `${row.tool}/${row.session_id}`, row.cost_source);
       fullEnd += DAY;
     }
     // The partial days at either end come from the session details, cut exactly at the window.
     const partial: Window[] = fullEnd === firstFull ? [w] : [{ from: w.from, to: firstFull - 1 }, { from: fullEnd, to: w.to }];
     for (const range of partial) {
       if (range.from > range.to) continue;
-      const sessions = new Map<string, { tool: AgentTool; session_id: string }>();
+      const sessions = new Map<string, { tool: AgentTool; session_id: string; where: Where }>();
       for (const day of daysBetween(new Date(range.from), new Date(range.to))) {
-        for (const row of await rollup(day)) sessions.set(`${row.tool}/${row.session_id}`, { tool: row.tool, session_id: row.session_id });
+        for (const row of await rollup(day)) sessions.set(`${row.tool}/${row.session_id}`, { tool: row.tool, session_id: row.session_id, where: row });
       }
       for (const [sk, s] of [...sessions].toSorted(([a], [b]) => (a < b ? -1 : 1))) {
         const { hours } = await this.windowAgg(s.tool, s.session_id, range);
         sourceKeys.add(sessionDetailKey(s.tool, s.session_id));
         for (const [hk, agg] of hours) {
-          for (const mw of modelWorktreeTotals(agg)) {
-            if (input.worktree !== undefined && mw.worktree !== input.worktree) continue;
-            add(groupKey(s.tool, s.session_id, mw.model, mw.worktree, hk.slice(0, 10)), mw.totals, sk, agg.cost_source[mw.model] ?? "unknown");
+          for (const [model, totals] of Object.entries(agg.by_model)) {
+            add(groupKey(s.tool, s.session_id, model, s.where, hk.slice(0, 10)), totals, sk, agg.cost_source[model] ?? "unknown");
           }
         }
       }
@@ -735,7 +750,10 @@ export class Queries {
     const w = this.window(input);
     const offset = decodeCursor(input.cursor);
     const located = (await this.summariesOverlapping(w, input.tool === undefined ? AGENT_TOOLS : [input.tool])).filter(
-      ({ summary: s }) => (input.worktree === undefined || s.worktree === input.worktree) && (input.session === undefined || s.session_id === input.session),
+      ({ summary: s }) =>
+        (input.worktree === undefined || s.worktree === input.worktree) &&
+        (input.repo === undefined || s.repo === input.repo) &&
+        (input.session === undefined || s.session_id === input.session),
     );
     const groups = new Map<string, { agg: SessionAgg; sessions: Set<string> }>();
     const overall = emptyAgg();
@@ -754,6 +772,7 @@ export class Queries {
           input.group_by === "session" ? s.session_id
           : input.group_by === "tool" ? s.tool
           : input.group_by === "worktree" ? (s.worktree ?? NONE)
+          : input.group_by === "repo" ? (s.repo ?? NONE)
           : hk.slice(0, 10);
         const g = groups.get(key) ?? { agg: emptyAgg(), sessions: new Set<string>() };
         mergeInto(g.agg, agg);

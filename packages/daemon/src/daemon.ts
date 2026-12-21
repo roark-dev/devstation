@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
 import net from "node:net";
+import os from "node:os";
 import path from "node:path";
 import {
   errorFields,
@@ -26,7 +27,7 @@ import {
   type WorktreeDetail,
 } from "@devstation/contracts";
 import { createIngestModule, isPortFree, type IngestOptions } from "@devstation/ingest";
-import { createReadPathModule, type ReadPathOptions } from "@devstation/read-path";
+import { createReadPathModule, homeLocator, type ReadPathOptions } from "@devstation/read-path";
 import { S3Store } from "@devstation/store";
 import { createWorktreesModule, type WorktreesAdapters } from "@devstation/worktrees";
 import { loadConfig } from "./config.ts";
@@ -62,12 +63,16 @@ export interface ModuleOptions {
   worktrees?: Partial<WorktreesAdapters>;
 }
 
-/** The three track modules, built from the daemon's deps. */
+/**
+ * The three track modules, built from the daemon's deps. Session locations come from the agents'
+ * logs under the user's home unless `opts.readPath.locator` says otherwise (tests: a temp home or null).
+ */
 export function realModules(deps: ModuleDeps, opts: ModuleOptions = {}): Modules {
+  const readPath: ReadPathOptions = { ...opts.readPath, locator: opts.readPath?.locator === undefined ? homeLocator(os.homedir(), deps.stateDir) : opts.readPath.locator };
   return {
     ingest: createIngestModule(deps, opts.ingest),
     worktrees: createWorktreesModule(deps, opts.worktrees),
-    readPath: createReadPathModule(deps, opts.readPath),
+    readPath: createReadPathModule(deps, readPath),
   };
 }
 

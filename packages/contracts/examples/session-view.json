@@ -4,6 +4,8 @@
   "service_name": "claude-code",
   "worktree": "fixture-main-e205",
   "repo": "fixture",
+  "branch": "main",
+  "location_source": "otel",
   "started_at": "2026-12-18T04:14:58.363Z",
   "last_seen_at": "2026-12-18T04:15:00.938Z",
   "duration_ms": 2575,

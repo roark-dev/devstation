@@ -197,14 +197,37 @@ function insightsPanel(s: SessionView): Html {
     <p class="muted">Costliest ${s.turns.top.length} of ${s.turns.count} turns.</p></section>`;
 }
 
+const LOCATION_SOURCE = { otel: "OTel tags (Devstation shell hook)", "claude-code-log": "Claude Code session log", "codex-log": "Codex session log" } as const;
+
+/** The sessions screen filtered to one repo. */
+function repoFilterPath(repo: string): string {
+  return `${UI_PATHS.sessions}?repo=${encodeURIComponent(repo)}`;
+}
+
+/** A worktree links to its page (a folder name from a session log that is no Devstation worktree shows "not found" there). */
+function worktreeLink(worktree: string): Html {
+  return html`<a href="${UI_PATHS.worktree(worktree)}">${worktree}</a>`;
+}
+
+function chip(label: string, href: string, on: boolean): Html {
+  return html`<a href="${href}" class="${on ? "chip on" : "chip"}"${on ? html` aria-current="page"` : null}>${label}</a>`;
+}
+
+/** "All repos" plus one link per repo; the current filter is marked. */
+function repoFilter(repos: readonly string[], current: string | null): Html {
+  return html`<p class="filters" data-repo-filter>Repo: ${chip("All", UI_PATHS.sessions, current === null)}${repos.map((r) => html` ${chip(r, repoFilterPath(r), r === current)}`)}</p>`;
+}
+
 function sessionsTable(items: readonly SessionListItem[], now: Date): Html {
   return html`<table class="sessions">
-    <thead><tr><th>Session</th><th>Tool</th><th>Worktree</th><th>Started</th><th class="num">Duration</th><th>Tokens</th><th class="num">Cost</th></tr></thead>
-    <tbody>${items.length === 0 ? empty(7, "No sessions in this window.") : null}${items.map(
+    <thead><tr><th>Session</th><th>Tool</th><th>Repo</th><th>Worktree</th><th>Branch</th><th>Started</th><th class="num">Duration</th><th>Tokens</th><th class="num">Cost</th></tr></thead>
+    <tbody>${items.length === 0 ? empty(9, "No sessions in this window.") : null}${items.map(
       (s) => html`<tr data-session="${s.session_id}">
         <td><a href="${UI_PATHS.session(s.session_id)}">${s.session_id}</a>${s.error_count > 0 ? html` <span class="err">${s.error_count} errors</span>` : null}</td>
         <td>${s.tool}</td>
-        <td>${s.worktree === null ? html`<span class="muted">none</span>` : html`<a href="${UI_PATHS.worktree(s.worktree)}">${s.worktree}</a>`}</td>
+        <td data-repo="${s.repo ?? ""}">${s.repo === null ? html`<span class="muted">none</span>` : html`<a href="${repoFilterPath(s.repo)}">${s.repo}</a>`}</td>
+        <td>${s.worktree === null ? html`<span class="muted">none</span>` : worktreeLink(s.worktree)}</td>
+        <td>${s.branch ?? html`<span class="muted">none</span>`}</td>
         <td>${time(s.started_at, now)}</td>
         <td class="num">${formatDuration(s.duration_ms)}</td>
         <td>${tokens(s.totals)}</td>
@@ -323,7 +346,7 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         <section class="panel"><h2>Agent sessions</h2>${sessionsTable(d.sessions, now)}</section>`;
     }
     case "sessions":
-      return html`<h1 data-screen-title>Sessions</h1><p class="muted">Agent sessions from the last 7 days.</p>${sessionsTable(d.items, now)}`;
+      return html`<h1 data-screen-title>Sessions</h1><p class="muted">Agent sessions from the last 7 days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}${sessionsTable(d.items, now)}`;
     case "session": {
       const s = d.summary;
       return html`<h1 data-screen-title>Session ${d.id}</h1>
@@ -331,7 +354,10 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
           ? html`<p class="muted">No summary for this session.</p>`
           : html`<section class="panel">${dl([
               ["Tool", s.tool],
-              ["Worktree", s.worktree === null ? null : html`<a href="${UI_PATHS.worktree(s.worktree)}">${s.worktree}</a>`],
+              ["Repo", s.repo === null ? null : html`<a href="${repoFilterPath(s.repo)}">${s.repo}</a>`],
+              ["Worktree", s.worktree === null ? null : worktreeLink(s.worktree)],
+              ["Branch", s.branch],
+              ["Location from", s.location_source === null ? null : LOCATION_SOURCE[s.location_source]],
               ["Started", formatTime(s.started_at)],
               ["Duration", formatDuration(new Date(s.last_seen_at).getTime() - new Date(s.started_at).getTime())],
               ["Prompts / tool calls / errors", `${s.prompt_count} / ${s.tool_call_count} / ${s.error_count}`],

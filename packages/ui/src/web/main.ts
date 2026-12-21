@@ -39,7 +39,7 @@ const api = createApiClient((url, init) => fetch(url, init), "", token);
 // An old path (/system) shows its new URL.
 if (canonicalPath(location.pathname) !== location.pathname) history.replaceState(null, "", canonicalPath(location.pathname) + location.search + location.hash);
 
-let route: UiRoute = parseUiPath(location.pathname);
+let route: UiRoute = parseUiPath(location.pathname + location.search);
 let data: ScreenData | null = null;
 let checks: ServiceCheck[] = [];
 let connection: Connection = "connecting";
@@ -86,7 +86,7 @@ async function load(quiet: boolean): Promise<void> {
 }
 
 function onLocation(): void {
-  const next = parseUiPath(location.pathname);
+  const next = parseUiPath(location.pathname + location.search);
   const samePage = data !== null && JSON.stringify(next) === JSON.stringify(route);
   route = next;
   paintChrome();

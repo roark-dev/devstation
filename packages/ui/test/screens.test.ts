@@ -126,6 +126,30 @@ describe("screens on mock data (logic level)", () => {
     expect(panel).toContain(`of ${data.summary.turns.count} turns`);
   });
 
+  it("sessions show repo, worktree and branch, and filter by repo; the session page names them and their source", async () => {
+    const mock = await createMock({ now: NOW });
+    const api = inProcess(mock);
+    const all = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
+    if (all.screen !== "sessions") throw new Error("expected sessions");
+    expect(all.repos).toEqual(["fixture"]);
+    const out = renderScreen(all, NOW).value;
+    expect(out).toContain("<th>Repo</th>");
+    expect(out).toContain("<th>Branch</th>");
+    expect(out).toContain(`href="${UI_PATHS.sessions}?repo=fixture"`);
+    expect(attr(out, "data-repo")).toEqual(all.items.map((i) => i.repo ?? ""));
+    const filtered = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}?repo=fixture`), NOW);
+    if (filtered.screen !== "sessions") throw new Error("expected sessions");
+    expect(filtered.repo).toBe("fixture");
+    expect(filtered.items.length).toBe(all.items.length);
+    const none = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}?repo=other`), NOW);
+    if (none.screen !== "sessions") throw new Error("expected sessions");
+    expect(none.items).toEqual([]);
+    expect(renderScreen(none, NOW).value).toContain("No sessions in this window.");
+    const page = renderScreen(await loadScreen(api, parseUiPath(UI_PATHS.session("e6a551c0-feac-4778-9ffa-e98f64eec6c2")), NOW), NOW).value;
+    expect(page).toContain("<dt>Branch</dt><dd>main</dd>");
+    expect(page).toContain("OTel tags (Devstation shell hook)");
+  });
+
   it("an unknown worktree is a not_found API error, surfaced to the page", async () => {
     const mock = await createMock({ now: NOW });
     await expect(loadScreen(inProcess(mock), { screen: "worktree", id: "nope" }, NOW)).rejects.toThrow(/unknown worktree/);

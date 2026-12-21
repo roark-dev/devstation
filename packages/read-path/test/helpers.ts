@@ -10,7 +10,9 @@ import {
   type StoreClient,
   type StoreObject,
   type LifecycleRule,
+  type SessionLocation,
 } from "@devstation/contracts";
+import type { SessionLocator } from "../src/locate.ts";
 import { MemoryStore } from "@devstation/store";
 import { parseObjectJson } from "../src/decode.ts";
 
@@ -313,4 +315,19 @@ export function claudeRequest(session: string, at: number, o: { model?: string; 
 /** A Claude Code event of any name with extra attributes. */
 export function claudeEvent(session: string, at: number, event: string, extra: Record<string, AttrValue> = {}): SynthLog {
   return { at, attrs: { "session.id": session, "event.name": event, ...extra } };
+}
+
+// ---------------------------------------------------------------- session location
+
+/** A locator answering from a fixed table (`<tool>/<session id>` -> location); counts its lookups. */
+export function tableLocator(table: Record<string, Omit<SessionLocation, "source">>): SessionLocator & { lookups: string[] } {
+  const lookups: string[] = [];
+  return {
+    lookups,
+    locate(tool, sessionId) {
+      lookups.push(`${tool}/${sessionId}`);
+      const l = table[`${tool}/${sessionId}`];
+      return Promise.resolve(l === undefined ? null : { ...l, source: tool === "claude-code" ? "claude-code-log" : "codex-log" });
+    },
+  };
 }

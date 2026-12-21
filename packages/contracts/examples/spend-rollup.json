@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "date": "2026-12-18",
   "rows": [
     {
@@ -15,6 +15,7 @@
       "model": "claude-haiku-5-5",
       "session_id": "e6a551c0-feac-4778-9ffa-e98f64eec6c2",
       "worktree": "fixture-main-e205",
+      "repo": "fixture",
       "cost_source": "reported"
     },
     {
@@ -30,6 +31,7 @@
       "model": "gpt-6.3-astra",
       "session_id": "01a2875c-bfa6-7751-859e-61812950c835",
       "worktree": "fixture-main-e205",
+      "repo": "fixture",
       "cost_source": "computed"
     }
   ],

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "updated_at": "2026-12-18T05:00:00.000Z",
   "prefixes": {
     "agent/claude-code/logs/2026/12/18/04/": {

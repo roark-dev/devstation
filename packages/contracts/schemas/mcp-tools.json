@@ -1,6 +1,6 @@
 {
   "telemetry_list": {
-    "description": "List agent sessions (kind=agent) or app requests and jobs (kind=app, canonical log lines). Filters stack: kind, worktree, service or tool, time window, status. Agent items carry lifetime totals and the window's totals.",
+    "description": "List agent sessions (kind=agent) or app requests and jobs (kind=app, canonical log lines). Filters stack: kind, worktree, repo, service or tool, time window, status. Agent items carry lifetime totals and the window's totals.",
     "inputSchema": {
       "title": "telemetry_list input",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -15,7 +15,11 @@
           "description": "`agent` lists agent sessions; `app` lists requests and jobs (canonical log lines)."
         },
         "worktree": {
-          "description": "Worktree id. For agent sessions, the `devstation.worktree` tag.",
+          "description": "Worktree id. For agent sessions, the session's worktree: the `devstation.worktree` tag, else the Devstation worktree id or folder name it started in.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Agent sessions only: the repo (main checkout folder name) the session started in.",
           "type": "string"
         },
         "service": {
@@ -101,6 +105,27 @@
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "branch": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "location_source": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "otel",
+                          "claude-code-log",
+                          "codex-log"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "started_at": {
@@ -299,6 +324,8 @@
                   "tool",
                   "worktree",
                   "repo",
+                  "branch",
+                  "location_source",
                   "started_at",
                   "last_seen_at",
                   "duration_ms",
@@ -550,6 +577,27 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "branch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "location_source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "otel",
+                            "claude-code-log",
+                            "codex-log"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "started_at": {
@@ -1681,6 +1729,8 @@
                     "service_name",
                     "worktree",
                     "repo",
+                    "branch",
+                    "location_source",
                     "started_at",
                     "last_seen_at",
                     "duration_ms",
@@ -2385,7 +2435,7 @@
     }
   },
   "token_spend": {
-    "description": "Summarize agent token use and cost, grouped by session, tool, model, worktree or day, over an exact time window.",
+    "description": "Summarize agent token use and cost, grouped by session, tool, model, worktree, repo or day, over an exact time window.",
     "inputSchema": {
       "title": "token_spend input",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2399,6 +2449,7 @@
             "tool",
             "model",
             "worktree",
+            "repo",
             "day"
           ]
         },
@@ -2422,6 +2473,11 @@
           ]
         },
         "worktree": {
+          "description": "The session's worktree (see telemetry_list).",
+          "type": "string"
+        },
+        "repo": {
+          "description": "The session's repo (see telemetry_list).",
           "type": "string"
         }
       },
@@ -2439,6 +2495,7 @@
             "tool",
             "model",
             "worktree",
+            "repo",
             "day"
           ]
         },
@@ -2604,7 +2661,7 @@
     }
   },
   "agent_insights": {
-    "description": "Agent quality, latency and token efficiency over a time window, grouped by session, tool, day or worktree: cost split main/subagent/side, cache hit rate and writes, time to first token, tool time and failures, rejections, retries, compactions, per-turn cost.",
+    "description": "Agent quality, latency and token efficiency over a time window, grouped by session, tool, day, worktree or repo: cost split main/subagent/side, cache hit rate and writes, time to first token, tool time and failures, rejections, retries, compactions, per-turn cost.",
     "inputSchema": {
       "title": "agent_insights input",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -2617,7 +2674,8 @@
             "session",
             "tool",
             "day",
-            "worktree"
+            "worktree",
+            "repo"
           ]
         },
         "from": {
@@ -2640,6 +2698,9 @@
           ]
         },
         "worktree": {
+          "type": "string"
+        },
+        "repo": {
           "type": "string"
         },
         "session": {
@@ -2669,7 +2730,8 @@
             "session",
             "tool",
             "day",
-            "worktree"
+            "worktree",
+            "repo"
           ]
         },
         "from": {

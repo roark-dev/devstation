@@ -332,6 +332,76 @@ five reruns plus two full runs.
 - A daemon port change: the page cannot follow to the new port by itself (it says so); the Dock app reads
   `ports.daemon` from config.json at launch, so relaunch it after such a change.
 
+## Session location (2026-12-21, branch `feat/session-location`)
+
+Not live: the running daemon still runs `main`. **Going live needs an index rebuild**: `INDEX_FORMAT_VERSION` 2 → 3
+and spend rollups `schema_version` 1 → 2. The new daemon logs once "the index is in an older format; run `devstation
+index rebuild`" and indexes nothing until then; reads of old objects answer 409 with that message. `devstation index
+rebuild` (POST `/api/index/rebuild`) is safe to repeat (property-tested); nothing was run live.
+
+**How it works**
+- `read-path/src/locate.ts` `logLocator`: finds the session's own log and reads the folder it **started** in.
+  Claude Code: `<home>/.claude/projects/*/<session id>.jsonl` (top level only; subagent transcripts under
+  `<session id>/subagents/` carry the parent's id and are not read), first entry with `cwd`, its `gitBranch`.
+  Codex: `<home>/.codex/sessions/YYYY/MM/DD/rollout-*-<id>.jsonl` and `archived_sessions/`, the `session_meta`
+  record's `payload.cwd` and `payload.git.branch`. Lookup by file name (Codex: the uuid at the end; the root
+  thread's id equals the OTel `conversation.id`). Formats were checked read-only on this Mac's files.
+- From the folder: `repo` = folder name of the main checkout (`git rev-parse --git-common-dir`; `x/.git` → `x`,
+  bare `x.git` → `x`), so all worktrees of a repo group together. `worktree` = the Devstation worktree id when a
+  registry entry (`registry.json`, reaped entries included) contains the folder, else the folder name of the
+  worktree's top level (`--show-toplevel`), else the folder's own name when git cannot tell (not a checkout, or
+  deleted). A deleted Devstation worktree still resolves by its registry path (id, and repo from `repo_root`).
+  `branch` = the log's branch (`HEAD`/empty = none), else the folder's current branch. Git runs once per folder
+  (cached), without the daemon's `GIT_*` variables, 10 s timeout.
+- **Precedence** (`index-core.ts` `effectiveLocation`): worktree and repo each come from the session's OTel tag
+  (`devstation.worktree`/`devstation.repo`) when present, else from the log; branch only from the log.
+  `location_source` = `otel` when any tag is present, else `claude-code-log` / `codex-log`, else null.
+- **Index**: the detail keeps the tags (`otel_worktree`, `otel_repo`, renamed from `worktree`/`repo`) and the log
+  result (`location`: repo/worktree/branch/source, names only, no paths: the index can live in a remote bucket).
+  Summaries carry the effective `worktree`, `repo`, `branch`, `location_source`. Spend rollup rows carry the
+  session's effective `worktree` and new `repo` and are keyed (tool, model, session); a pass relabels a
+  session's rows on every loaded day when its location changes. `by_model_worktree` is gone from the hour
+  aggregates.
+- **When it looks**: on a pass that applies new records to a session that has no `location` yet, and on rebuild.
+  No new records → no lookup (test counts them). A miss relists the log folders at most once a minute
+  (`relistMs`), so a log that appears later is found with the session's next records. Once found, a location is
+  never looked up again; rebuild keeps a stored location (its log may be gone, e.g. Claude Code's ~30-day
+  cleanup) and only looks up sessions without one. A session whose log never appears stays null (until it gets
+  new records, or a rebuild).
+- **Wiring**: `createReadPathModule(deps, { locator })` (default none: OTel only); the daemon's `realModules`
+  passes `homeLocator(os.homedir(), stateDir)` unless `moduleOptions.readPath.locator` is given (tests pass a
+  temp home or null). Read failures and git failures give null, never an error.
+
+**Tools and UI**
+- `telemetry_list`: `repo` filter (agent only; an error for kind app); `worktree` now filters the session's
+  effective worktree; items gain `branch`, `location_source`. `telemetry_get` summary gains the same two.
+- `token_spend`: `group_by` `repo`, `repo` filter; `worktree` grouping/filter is now per session (effective
+  location) rather than per record tag. `agent_insights`: `group_by` `repo`, `repo` filter.
+- UI: sessions table columns Repo / Worktree / Branch, a repo filter (`/sessions?repo=<name>`, chips from the
+  window's repos); the session page shows Repo, Worktree, Branch and "Location from".
+
+**Verified (automated)**: `read-path/test/locate.test.ts` (temp home, throwaway git repo with two worktrees,
+synthetic Claude/Codex logs: main checkout, worktree, Devstation id, subfolder, non-git folder, deleted folder,
+deleted Devstation worktree, archived Codex session, upper-case id, late log after `relistMs`, missing roots,
+unreadable log). `read-path/test/location.test.ts` (fast-check: the OTel tag always wins and the log fills gaps;
+incremental = rebuild for any batching and pass size; repo and worktree groupings add up to token_spend totals,
+agent_insights agrees per key, a filter keeps exactly its row; examples: lookups only on new records, a late log
+moves the rollups, a rebuild keeps a location whose log is gone and is idempotent, an OTel-tagged session still
+gets branch/repo from its log). UI: `routes.test.ts` (round-trip with `repo`), `screens.test.ts` (columns,
+filter, session page). Contract examples and JSON schemas updated.
+
+**Dry run on this Mac** (read-only, script outside the repo, session ids from the live daemon's list route,
+counts only): 15 sessions in the live index (0 OTel-tagged); Claude Code 10 of 14 resolved (9 with repo and
+branch), Codex 1 of 1; 3 distinct repos, 4 distinct worktrees; 167 ms. The 4 unresolved Claude sessions have no
+top-level transcript under `~/.claude/projects` (not investigated further).
+
+**Defaults / deviations**
+- Worktree id for non-Devstation folders: the folder name of the worktree's top level; two worktrees of one repo
+  with the same folder name in different parents would merge (accepted).
+- `telemetry_search`'s `worktree` filter is unchanged (per record OTel tag); it does not use the session location.
+- A session that changes folder keeps the folder it started in; a session resumed in another folder keeps its first.
+- Sessions without a log stay null; there is no repo fallback from Codex's `git.repository_url`.
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):

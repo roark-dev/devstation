@@ -161,6 +161,8 @@ function viewOf(s: SessionSummary, like: SessionView, rawKeys: readonly string[]
     service_name: s.service_name,
     worktree: s.worktree,
     repo: s.repo,
+    branch: s.branch,
+    location_source: s.location_source,
     started_at: s.started_at,
     last_seen_at: s.last_seen_at,
     duration_ms: new Date(s.last_seen_at).getTime() - new Date(s.started_at).getTime(),
@@ -183,6 +185,8 @@ function sessionItem(s: MockSession, from: string, to: string): SessionListItem 
     tool: s.tool,
     worktree: s.worktree,
     repo: s.repo,
+    branch: s.branch,
+    location_source: s.location_source,
     started_at: s.started_at,
     last_seen_at: s.last_seen_at,
     duration_ms: new Date(s.last_seen_at).getTime() - new Date(s.started_at).getTime(),
@@ -262,12 +266,14 @@ export async function createMock(opts: MockOptions = {}) {
   if (codexRow === undefined) throw new Error("spend example lacks a codex row");
   const codexKeys = await keysUnder("agent/codex/");
   const codexSummary: SessionSummary = {
-    schema_version: 2,
+    schema_version: 3,
     tool: "codex",
     session_id: codexRow.session_id,
     service_name: "codex_exec",
     worktree: codexRow.worktree,
-    repo: "fixture",
+    repo: codexRow.repo,
+    branch: "main",
+    location_source: "codex-log",
     started_at: at("2026-12-18T04:15:30.000Z"),
     last_seen_at: at("2026-12-18T04:15:38.000Z"),
     prompt_count: 1,
@@ -614,7 +620,7 @@ export async function createMock(opts: MockOptions = {}) {
       const q = R.telemetryList.request.parse(b);
       if (q.kind === "agent") {
         const items = sessions
-          .filter((s) => (q.worktree === undefined || s.worktree === q.worktree) && (q.tool === undefined || s.tool === q.tool))
+          .filter((s) => (q.worktree === undefined || s.worktree === q.worktree) && (q.repo === undefined || s.repo === q.repo) && (q.tool === undefined || s.tool === q.tool))
           .filter((s) => q.status === undefined || (q.status === "error") === s.error_count > 0)
           .toSorted((a, b2) => b2.started_at.localeCompare(a.started_at))
           .slice(0, q.limit)
@@ -687,9 +693,13 @@ export async function createMock(opts: MockOptions = {}) {
       const rows = rollups
         .filter((r) => r.date >= from.slice(0, 10) && r.date <= to.slice(0, 10))
         .flatMap((r) => r.rows.map((row2) => ({ ...row2, date: r.date })))
-        .filter((r) => (q.tool === undefined || r.tool === q.tool) && (q.worktree === undefined || r.worktree === q.worktree));
+        .filter((r) => (q.tool === undefined || r.tool === q.tool) && (q.worktree === undefined || r.worktree === q.worktree) && (q.repo === undefined || r.repo === q.repo));
       const keyOf = (r: (typeof rows)[number]): string =>
-        q.group_by === "day" ? r.date : q.group_by === "session" ? r.session_id : q.group_by === "worktree" ? (r.worktree ?? "(none)") : r[q.group_by];
+        q.group_by === "day" ? r.date
+        : q.group_by === "session" ? r.session_id
+        : q.group_by === "worktree" ? (r.worktree ?? "(none)")
+        : q.group_by === "repo" ? (r.repo ?? "(none)")
+        : r[q.group_by];
       const groups = new Map<string, typeof rows>();
       for (const r of rows) groups.set(keyOf(r), [...(groups.get(keyOf(r)) ?? []), r]);
       return Promise.resolve({
@@ -709,9 +719,13 @@ export async function createMock(opts: MockOptions = {}) {
       const q = R.agentInsights.request.parse(b);
       const to = q.to ?? iso(now);
       const from = q.from ?? iso(new Date(new Date(to).getTime() - 7 * DAY_MS));
-      const picked = sessions.filter((s) => (q.tool === undefined || s.tool === q.tool) && (q.worktree === undefined || s.worktree === q.worktree) && (q.session === undefined || s.session_id === q.session));
+      const picked = sessions.filter((s) => (q.tool === undefined || s.tool === q.tool) && (q.worktree === undefined || s.worktree === q.worktree) && (q.repo === undefined || s.repo === q.repo) && (q.session === undefined || s.session_id === q.session));
       const keyOf = (s: MockSession): string =>
-        q.group_by === "session" ? s.session_id : q.group_by === "tool" ? s.tool : q.group_by === "worktree" ? (s.worktree ?? "(none)") : s.started_at.slice(0, 10);
+        q.group_by === "session" ? s.session_id
+        : q.group_by === "tool" ? s.tool
+        : q.group_by === "worktree" ? (s.worktree ?? "(none)")
+        : q.group_by === "repo" ? (s.repo ?? "(none)")
+        : s.started_at.slice(0, 10);
       const totals = sumTotals(picked.map((s) => s.totals));
       const rows = picked.map((s) => ({
         key: keyOf(s),

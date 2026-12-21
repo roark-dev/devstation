@@ -5,7 +5,7 @@
   "properties": {
     "schema_version": {
       "type": "number",
-      "const": 2
+      "const": 3
     },
     "tool": {
       "type": "string",
@@ -30,6 +30,27 @@
       "type": [
         "string",
         "null"
+      ]
+    },
+    "branch": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "location_source": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "otel",
+            "claude-code-log",
+            "codex-log"
+          ]
+        },
+        {
+          "type": "null"
+        }
       ]
     },
     "started_at": {
@@ -244,6 +265,8 @@
     "service_name",
     "worktree",
     "repo",
+    "branch",
+    "location_source",
     "started_at",
     "last_seen_at",
     "prompt_count",

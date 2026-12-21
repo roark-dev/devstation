@@ -4656,7 +4656,11 @@
           "description": "`agent` lists agent sessions; `app` lists requests and jobs (canonical log lines)."
         },
         "worktree": {
-          "description": "Worktree id. For agent sessions, the `devstation.worktree` tag.",
+          "description": "Worktree id. For agent sessions, the session's worktree: the `devstation.worktree` tag, else the Devstation worktree id or folder name it started in.",
+          "type": "string"
+        },
+        "repo": {
+          "description": "Agent sessions only: the repo (main checkout folder name) the session started in.",
           "type": "string"
         },
         "service": {
@@ -4742,6 +4746,27 @@
                     "type": [
                       "string",
                       "null"
+                    ]
+                  },
+                  "branch": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "location_source": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "otel",
+                          "claude-code-log",
+                          "codex-log"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
                     ]
                   },
                   "started_at": {
@@ -4940,6 +4965,8 @@
                   "tool",
                   "worktree",
                   "repo",
+                  "branch",
+                  "location_source",
                   "started_at",
                   "last_seen_at",
                   "duration_ms",
@@ -5195,6 +5222,27 @@
                       "type": [
                         "string",
                         "null"
+                      ]
+                    },
+                    "branch": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "location_source": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "otel",
+                            "claude-code-log",
+                            "codex-log"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "started_at": {
@@ -6326,6 +6374,8 @@
                     "service_name",
                     "worktree",
                     "repo",
+                    "branch",
+                    "location_source",
                     "started_at",
                     "last_seen_at",
                     "duration_ms",
@@ -7052,6 +7102,7 @@
             "tool",
             "model",
             "worktree",
+            "repo",
             "day"
           ]
         },
@@ -7075,6 +7126,11 @@
           ]
         },
         "worktree": {
+          "description": "The session's worktree (see telemetry_list).",
+          "type": "string"
+        },
+        "repo": {
+          "description": "The session's repo (see telemetry_list).",
           "type": "string"
         }
       },
@@ -7092,6 +7148,7 @@
             "tool",
             "model",
             "worktree",
+            "repo",
             "day"
           ]
         },
@@ -7274,7 +7331,8 @@
             "session",
             "tool",
             "day",
-            "worktree"
+            "worktree",
+            "repo"
           ]
         },
         "from": {
@@ -7297,6 +7355,9 @@
           ]
         },
         "worktree": {
+          "type": "string"
+        },
+        "repo": {
           "type": "string"
         },
         "session": {
@@ -7326,7 +7387,8 @@
             "session",
             "tool",
             "day",
-            "worktree"
+            "worktree",
+            "repo"
           ]
         },
         "from": {
