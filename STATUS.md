@@ -469,6 +469,56 @@ once opened (`data-keep-open`). Session pages and links are unchanged.
 - The in-process e2e station (`daemon/src/station.ts`) now gives the read path `homeLocator(<temp home>, <temp
   state>)`, so `devstation e2e` and the live UI test never read the real agent logs.
 
+**7. Agent telemetry storage and a one-off purge (Coding Sessions).**
+- *Storage stat*: from the existing storage accounting (`StorageAccountant`, GET /api/storage); no second
+  accounting path. The daily snapshot's `agent.by_tool` entries gain optional `by_signal` and `oldest_hour`
+  (optional, so older snapshots still parse; schema_version stays 1). `StoragePanel.agent` gains per tool
+  `by_signal` (logs/traces/metrics: bytes, objects), `oldest_day` and `growth_bytes_per_day`, plus overall
+  `oldest_day` and `growth_bytes_per_day`. Oldest = earliest hour partition in the key, i.e. when the collector
+  wrote it, not the record's event time. Growth = net bytes change per day between the first and the latest
+  daily snapshot in the 30-day trend (null with fewer than two snapshot days; retention and purges make it
+  smaller or negative). Snapshots written before this change carry no signal split: that shows as no signal
+  rows until the next accounting run (the 5-minute job writes the day's snapshot).
+- *Purge*: "Delete agent telemetry older than [X] days" (all agents or one tool). Preview first
+  (`POST /api/telemetry/purge/preview`: per area `agent/<tool>/<signal>` objects and bytes, total, `keep_from`),
+  then an explicit "Delete N objects (size)" confirm (`POST /api/telemetry/purge`). Deletion is by key date
+  with the retention sweeper's test (`expiredKeys`, `packages/ingest/src/retention.ts`): an object goes when its
+  key's day ended at least X days ago, so the boundary day is kept whole. `agentPurgePlan` / `purgeAgent` live
+  next to the sweeper and share its area helper with the Settings retention preview; the UI reuses the same
+  area table. Config is not touched.
+- *Guard and audit*: both routes are `guarded` like the Settings writes (same-origin `Origin` + `Host` and the
+  page token, 403 otherwise, including no Origin). X < 1 or not an integer is a 400 (schema `int().min(1)`;
+  the page's input also has min=1). The audit log records `agentPurge` with `older_than_days`, `tool`,
+  `keep_from`, `objects`, `bytes`, then `sessions_written`/`rollups_written`; counts are recorded before the
+  rebuild so a failed rebuild still logs what was deleted. Purges are serialized.
+- *Index consistency: full rebuild.* After deleting, the daemon runs the existing index rebuild (exclusive
+  with indexer passes), which recomputes every session detail, summary, rollup and the trace map from the raw
+  objects left and deletes stale index objects, then runs a full storage accounting so the figures drop at
+  once. A session whose objects were all purged disappears (summary, detail, rollups). A partly purged session
+  (it spans the cutoff) is kept and recomputed from its surviving records only: its totals, turns, start time
+  and token_spend shrink to what is left; its repo/worktree location carries over. Caveat: a rebuild also
+  drops index entries for sessions whose raw objects were already removed by retention; with the defaults
+  (agent 365 days = index 365 days) there are none, but with `agent_days` < `index_days` a purge also drops
+  that older index-only history.
+- *CLI*: `devstation telemetry purge --older-than <days> [--tool claude-code|codex] [--dry-run | --yes]`. Dry
+  run unless `--yes` (and `--dry-run` wins). It runs locally against the store from config, because the guarded
+  route only accepts the web UI; it refuses `--yes` when the daemon is down (exit 4, nothing deleted), deletes,
+  appends a `cli` `agentPurge` audit entry with counts and bytes, then calls `POST /api/index/rebuild`. Not
+  done from the CLI: the storage figures catch up at the next full accounting (daily, or a daemon restart),
+  because the daemon's incremental job keeps its cached sizes for old hours.
+- Tests (MemoryStore / throwaway stores only): `ingest/test/purge.test.ts` (example with per-area preview,
+  index/app/undated objects kept, per tool; X < 1 refused; fast-check: after purge(X) no in-scope agent
+  object older than X days remains, every newer and every out-of-scope object survives, preview = deleted);
+  `daemon/test/purge.test.ts` (guard: other origin, no Origin, no or wrong token, foreign Host → 403 and nothing
+  deleted; X < 1 → 400; preview then purge deletes exactly the previewed objects, a partly purged session's
+  token_spend halves, storage equals raw bytes, audit entry with counts and bytes; a fully purged session leaves
+  the index; per tool); `daemon/test/daemon.test.ts` (CLI dry run by default, `--yes`, `--dry-run` wins, bad
+  input exit 2, daemon down exit 4, audit line, rebuild call); `read-path/test/overview.test.ts` (per-signal
+  sums, oldest day, growth 500 B/day); `ui/test/mock.test.ts`, `ui/test/screens.test.ts` (storage figures
+  equal the panel, preview/confirm rendering, empty preview has no delete button, input validation, notice);
+  `ui/test/ui.int.test.ts` (Chrome: figures equal direct sums, min=1 blocks submit, preview deletes nothing,
+  confirm deletes exactly the previewed count, figures follow). The UI mock now holds 45-day-old Codex objects.
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):

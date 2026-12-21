@@ -35,6 +35,7 @@ import { EventBus } from "./events.ts";
 import { composeOverview, composeWorktreeDetail, emptyActivity, notifiableWarnings, withDatabaseBytes, type OverviewInputs } from "./overview.ts";
 import { Scheduler } from "./scheduler.ts";
 import { createServer, type Views } from "./server.ts";
+import { AgentPurgeService } from "./purge.ts";
 import { manualRestartMessage, SettingsService } from "./settings.ts";
 
 export const VERSION = "0.1.0";
@@ -135,7 +136,7 @@ const min = (n: number): number => n * 60_000;
 const EMPTY_STORAGE: StoragePanel = {
   taken_at: null,
   total_bytes: 0,
-  agent: { bytes: 0, objects: 0, by_tool: [] },
+  agent: { bytes: 0, objects: 0, by_tool: [], oldest_day: null, growth_bytes_per_day: null },
   app: { bytes: 0, objects: 0, by_worktree: [] },
   index: { bytes: 0, objects: 0 },
   trend: [],
@@ -361,6 +362,7 @@ export async function startDaemon(opts: StartOptions): Promise<RunningDaemon> {
     uiDir: opts.uiDir ?? null,
     token: crypto.randomBytes(32).toString("base64url"),
     settings,
+    purge: new AgentPurgeService({ store: deps.store, clock: deps.clock, readPath: modules.readPath }),
     restart: () => {
       if (!supervisor.supervised) return { restarting: false, supervised: false, message: manualRestartMessage(process.pid) };
       log.info("devstationd restarting on request; launchd starts it again");

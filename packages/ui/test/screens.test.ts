@@ -3,7 +3,7 @@ import { SETTING_PATHS, UI_PATHS, defaultConfig, type ConfigView } from "@devsta
 import { createApiClient, type ApiClient } from "../src/api.ts";
 import { createMock, EXAMPLE_NOW, type Mock } from "../src/mock/data.ts";
 import { parseUiPath } from "../src/routes.ts";
-import { EMPTY_DRAFT, draftSet, loadScreen, POLL_MS, runWorktreeAction, saveSettings, type ScreenData } from "../src/screens.ts";
+import { EMPTY_DRAFT, draftSet, loadScreen, POLL_MS, purgeInput, runPurge, runWorktreeAction, saveSettings, type ScreenData } from "../src/screens.ts";
 import { renderDashboard } from "../src/dashboard.ts";
 import { renderBanner, renderScreen, renderToasts } from "../src/views.ts";
 
@@ -192,6 +192,51 @@ describe("screens on mock data (logic level)", () => {
     expect(out).toContain('data-skill="claude-code:pdf"><td>pdf</td><td class="num">4</td><td class="num">75.0%</td><td class="num">25.0%</td>');
     expect(out).not.toContain("No skill use recorded yet.");
     expect(out).not.toContain('data-cache="codex"');
+  });
+
+  it("Coding Sessions shows agent storage per tool and signal from the storage accounting, and the purge form", async () => {
+    const mock = await createMock({ now: NOW });
+    const api = inProcess(mock);
+    const d = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
+    if (d.screen !== "sessions") throw new Error("expected sessions");
+    const st = await api.call("storage");
+    const out = renderScreen(d, NOW).value;
+    expect(attr(out, "data-storage-tool")).toEqual(st.agent.by_tool.map((t) => t.tool));
+    for (const t of st.agent.by_tool) {
+      expect(out).toContain(`data-figure="agent:${t.tool}" data-bytes="${t.bytes}"`);
+      for (const x of t.by_signal) expect(out).toContain(`data-figure="agent:${t.tool}:${x.signal}" data-bytes="${x.bytes}"`);
+    }
+    expect(out).toContain(`data-figure="agent" data-bytes="${st.agent.bytes}"`);
+    expect(out).toContain(`<td>${st.agent.oldest_day ?? "–"}</td>`);
+    expect(out).toContain("data-purge-form");
+    expect(out).not.toContain("data-purge-preview");
+    expect(out.indexOf('data-panel="storage"')).toBeLessThan(out.indexOf("data-sessions-list"));
+  });
+
+  it("the purge preview lists areas and asks for an explicit confirm; nothing to delete offers no delete button; a bad day count shows an error", async () => {
+    const mock = await createMock({ now: NOW });
+    const api = inProcess(mock);
+    const d = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
+    if (d.screen !== "sessions") throw new Error("expected sessions");
+    const preview = await api.call("agentPurgePreview", { body: { older_than_days: 30 } });
+    const out = renderScreen({ ...d, purge: { days: "30", tool: "", preview, error: null } }, NOW).value;
+    expect(out).toContain(`data-preview-objects="${preview.total.objects}"`);
+    expect(attr(out, "data-preview-area")).toEqual(preview.areas.map((a) => a.area));
+    expect(out).toMatch(/<button type="button" class="danger" data-action="confirm-purge">Delete [\d,]+ objects/);
+    expect(out).toContain(`dated before ${preview.keep_from}`);
+    expect(out).toContain('value="30"');
+    const none = await api.call("agentPurgePreview", { body: { older_than_days: 30, tool: "claude-code" } });
+    const out2 = renderScreen({ ...d, purge: { days: "30", tool: "claude-code", preview: none, error: null } }, NOW).value;
+    expect(out2).toContain("Nothing is older than 30 days.");
+    expect(out2).not.toContain("confirm-purge");
+    expect(out2).toContain('<option value="claude-code" selected>');
+    expect(purgeInput("0", "")).toEqual({ ok: false, error: "Enter a whole number of days, 1 or more." });
+    expect(purgeInput("", "codex").ok).toBe(false);
+    expect(purgeInput("7", "codex")).toEqual({ ok: true, input: { older_than_days: 7, tool: "codex" } });
+    const out3 = renderScreen({ ...d, purge: { days: "0", tool: "", preview: null, error: "Enter a whole number of days, 1 or more." } }, NOW).value;
+    expect(out3).toContain('<span class="err" data-purge-error>Enter a whole number of days, 1 or more.</span>');
+    // The confirmed purge deletes and reports counts and the rebuild.
+    expect(await runPurge(api, { older_than_days: 30 })).toMatch(new RegExp(`^Deleted ${preview.total.objects.toLocaleString("en-US")} objects .* dated before ${preview.keep_from}; index rebuilt`));
   });
 
   it("an unknown worktree is a not_found API error, surfaced to the page", async () => {

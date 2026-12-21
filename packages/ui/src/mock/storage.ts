@@ -38,8 +38,26 @@ function total(objects: readonly SizedObject[], prefix: string): { bytes: number
   return { bytes: inPrefix.reduce((n, o) => n + o.size, 0), objects: inPrefix.length };
 }
 
+/** Net agent bytes per day between the first and last trend point; null with one day. */
+function growthPerDay(trend: StoragePanel["trend"]): number | null {
+  const a = trend[0];
+  const b = trend.at(-1);
+  if (a === undefined || b === undefined) return null;
+  const days = (Date.parse(b.date) - Date.parse(a.date)) / 86_400_000;
+  return days > 0 ? Math.round((b.agent_bytes - a.agent_bytes) / days) : null;
+}
+
 const bySizeThenName = (a: { bytes: number; name: string }, b: { bytes: number; name: string }): number =>
   b.bytes - a.bytes || a.name.localeCompare(b.name);
+
+/** Earliest `YYYY/MM/DD` in the keys under `prefix`, as a date. */
+function oldestDay(objects: readonly SizedObject[], prefix: string): string | null {
+  const days = objects.flatMap((o) => {
+    const m = o.key.startsWith(prefix) ? /\/(\d{4})\/(\d{2})\/(\d{2})\//.exec(o.key) : null;
+    return m === null ? [] : [`${m[1]}-${m[2]}-${m[3]}`];
+  });
+  return days.toSorted()[0] ?? null;
+}
 
 export function storagePanelFromObjects(objects: readonly SizedObject[], opts: StorageOptions): StoragePanel {
   const agent = total(objects, "agent/");
@@ -50,7 +68,14 @@ export function storagePanelFromObjects(objects: readonly SizedObject[], opts: S
   const byTool = [...group(objects, "agent/")]
     .map(([tool, s]) => ({ tool, name: tool, ...s }))
     .toSorted(bySizeThenName)
-    .map(({ tool, bytes, objects: n }) => ({ tool, bytes, objects: n }));
+    .map(({ tool, bytes, objects: n }) => ({
+      tool,
+      bytes,
+      objects: n,
+      by_signal: [...group(objects, `agent/${tool}/`)].map(([signal, x]) => ({ signal, ...x })).toSorted((a, b) => a.signal.localeCompare(b.signal)),
+      oldest_day: oldestDay(objects, `agent/${tool}/`),
+      growth_bytes_per_day: null,
+    }));
 
   const wt = group(objects, "app/");
   if (!wt.has(UNASSIGNED_WORKTREE)) wt.set(UNASSIGNED_WORKTREE, { bytes: 0, objects: 0 });
@@ -73,7 +98,7 @@ export function storagePanelFromObjects(objects: readonly SizedObject[], opts: S
   return {
     taken_at: opts.takenAt,
     total_bytes: all.bytes,
-    agent: { ...agent, by_tool: byTool },
+    agent: { ...agent, by_tool: byTool, oldest_day: oldestDay(objects, "agent/"), growth_bytes_per_day: growthPerDay(trend) },
     app: { ...app, by_worktree: byWorktree },
     index,
     trend,

@@ -13,13 +13,16 @@ import {
   isWorktreeAction,
   loadScreen,
   POLL_MS,
+  purgeInput,
   restartDaemon,
+  runPurge,
   runWorktreeAction,
   saveSettings,
   type FormValues,
   type ScreenData,
   type SettingsDraft,
 } from "../screens.ts";
+import { EMPTY_PURGE, type PurgeState } from "../storage-view.ts";
 import { renderBanner, renderError, renderNav, renderScreen, renderToasts, type Connection } from "../views.ts";
 
 function byId(id: string): HTMLElement {
@@ -74,8 +77,10 @@ async function load(quiet: boolean): Promise<void> {
   const seq = ++loadSeq;
   if (!quiet) mainEl.innerHTML = '<p class="muted">Loading…</p>';
   try {
-    const d = await loadScreen(api, route, new Date());
+    const loaded = await loadScreen(api, route, new Date());
     if (seq !== loadSeq) return;
+    // A background refresh keeps the purge form and a preview awaiting confirmation.
+    const d = quiet && loaded.screen === "sessions" && data?.screen === "sessions" ? { ...loaded, purge: data.purge } : loaded;
     data = d;
     if (d.screen === "overview") checks = d.overview.pipeline.checks;
     paintMain();
@@ -166,6 +171,49 @@ async function poll(): Promise<void> {
     paintChrome();
   } catch {
     // The connection banner covers an unreachable daemon.
+  }
+}
+
+// ---------------------------------------------------------------- agent telemetry purge
+
+function purgeFormValues(form: Element): { days: string; tool: PurgeState["tool"] } {
+  const days = form.querySelector<HTMLInputElement>('input[name="older_than_days"]')?.value ?? "";
+  const t = form.querySelector<HTMLSelectElement>('select[name="tool"]')?.value ?? "";
+  return { days, tool: t === "claude-code" || t === "codex" ? t : "" };
+}
+
+function setPurge(purge: PurgeState): void {
+  if (data?.screen !== "sessions") return;
+  data = { ...data, purge };
+  paintMain();
+}
+
+async function previewPurge(form: Element): Promise<void> {
+  const { days, tool } = purgeFormValues(form);
+  const parsed = purgeInput(days, tool);
+  if (!parsed.ok) {
+    setPurge({ days, tool, preview: null, error: parsed.error });
+    return;
+  }
+  try {
+    const preview = await api.call("agentPurgePreview", { body: parsed.input });
+    setPurge({ days, tool, preview, error: null });
+    document.querySelector("[data-purge-preview]")?.scrollIntoView();
+  } catch (err) {
+    setPurge({ days, tool, preview: null, error: `Preview failed: ${message(err)}` });
+  }
+}
+
+async function confirmPurge(): Promise<void> {
+  if (data?.screen !== "sessions" || data.purge.preview === null) return;
+  const p = data.purge.preview;
+  try {
+    notice = await runPurge(api, p.tool === null ? { older_than_days: p.older_than_days } : { older_than_days: p.older_than_days, tool: p.tool });
+    setPurge(EMPTY_PURGE);
+    await load(true);
+  } catch (err) {
+    notice = `Purge failed: ${message(err)}`;
+    setPurge({ ...data.purge, preview: null });
   }
 }
 
@@ -263,6 +311,12 @@ async function settingsAction(action: string, button: HTMLElement): Promise<bool
       notice = "Not saved.";
       setDraft(EMPTY_DRAFT);
       return true;
+    case "confirm-purge":
+      await confirmPurge();
+      return true;
+    case "cancel-purge":
+      if (data?.screen === "sessions") setPurge({ ...data.purge, preview: null });
+      return true;
     case "restart-daemon":
       if (confirm("Restart devstationd now? Collection pauses for a few seconds.")) await restart();
       return true;
@@ -308,12 +362,21 @@ document.addEventListener("click", (ev) => {
 });
 
 document.addEventListener("submit", (ev) => {
-  if (!(ev.target instanceof HTMLFormElement) || !ev.target.hasAttribute("data-settings-form")) return;
+  if (!(ev.target instanceof HTMLFormElement)) return;
+  if (ev.target.hasAttribute("data-purge-form")) {
+    ev.preventDefault();
+    void previewPurge(ev.target);
+    return;
+  }
+  if (!ev.target.hasAttribute("data-settings-form")) return;
   ev.preventDefault();
   void save(false);
 });
 
 document.addEventListener("input", (ev) => {
+  // Keep what is typed in the purge form across background repaints (no repaint here).
+  const purgeForm = ev.target instanceof Element ? ev.target.closest("[data-purge-form]") : null;
+  if (purgeForm !== null && data?.screen === "sessions") data = { ...data, purge: { ...data.purge, ...purgeFormValues(purgeForm) } };
   if (ev.target instanceof HTMLInputElement) ev.target.closest(".setting")?.classList.add("edited");
 });
 

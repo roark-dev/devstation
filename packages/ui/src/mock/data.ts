@@ -11,6 +11,7 @@ import { MemoryStore } from "@devstation/store";
 import {
   CHECKPOINT_KEY,
   BadRequestError,
+  AgentPurgeInputSchema,
   ConfigPatchRequestSchema,
   ConflictError,
   IMAGES,
@@ -34,6 +35,7 @@ import {
   matchPath,
   sessionSummaryKey,
   spendRollupKey,
+  type AgentPurgePreview,
   type AuditEntry,
   type Notification,
   type Overview,
@@ -255,6 +257,8 @@ export async function createMock(opts: MockOptions = {}) {
     ...fixtureObjects({ at: now, sources: ["app"], appWorktree: null }),
   ];
   for (const o of objects) await store.put(o.key, o.body);
+  // Codex telemetry from 45 days ago: in the storage figures and for the purge to delete.
+  for (const o of fixtureObjects({ at: new Date(now.getTime() - 45 * DAY_MS), sources: ["codex"] })) await store.put(o.key, o.body);
 
   const claudeSummary = SessionSummarySchema.parse(rebaseTimes(readExample("session-summary.json"), shift));
   const exampleView = SessionViewSchema.parse(rebaseTimes(readExample("session-view.json"), shift));
@@ -533,6 +537,32 @@ export async function createMock(opts: MockOptions = {}) {
       total: { objects: rules.reduce((n, r) => n + r.objects, 0), bytes: rules.reduce((n, r) => n + r.bytes, 0) },
     };
   };
+  /** The purge plan: `agent/` objects whose key day ended at least N days before now (the sweeper's test). */
+  const purgePlan = async (b: unknown): Promise<{ preview: AgentPurgePreview; keys: string[] }> => {
+    const q = AgentPurgeInputSchema.parse(b);
+    const cut = now.getTime() - (q.older_than_days + 1) * DAY_MS;
+    const victims = (await store.list(q.tool === undefined ? "agent/" : `agent/${q.tool}/`)).filter((o) => {
+      const m = /\/(\d{4})\/(\d{2})\/(\d{2})\//.exec(o.key);
+      return m !== null && Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) <= cut;
+    });
+    const areas = new Map<string, { objects: number; bytes: number }>();
+    for (const o of victims) {
+      const area = o.key.split(/\/\d{4}\//)[0] ?? o.key;
+      const a = areas.get(area) ?? { objects: 0, bytes: 0 };
+      areas.set(area, { objects: a.objects + 1, bytes: a.bytes + o.size });
+    }
+    return {
+      keys: victims.map((o) => o.key),
+      preview: {
+        listed_at: iso(now),
+        older_than_days: q.older_than_days,
+        tool: q.tool ?? null,
+        keep_from: new Date(Math.floor(cut / DAY_MS) * DAY_MS + DAY_MS).toISOString().slice(0, 10),
+        areas: [...areas].map(([area, v]) => ({ area, ...v })).toSorted((x, y) => y.bytes - x.bytes || x.area.localeCompare(y.area)),
+        total: { objects: victims.length, bytes: victims.reduce((n, o) => n + o.size, 0) },
+      },
+    };
+  };
   const validated = (b: unknown): { next: DevstationConfig; changes: ReturnType<typeof restartPending>; confirm: boolean } => {
     const req = ConfigPatchRequestSchema.parse(b);
     const r = applySettings(savedConfig, req.set);
@@ -775,6 +805,12 @@ export async function createMock(opts: MockOptions = {}) {
       return Promise.resolve({ changes, restart_required: view.restart_pending.length > 0, lifecycle: retentionChanged ? { applied: true, read_back: true, error: null } : null, view });
     },
     daemonRestart: () => Promise.resolve({ restarting: false, supervised: false, message: "The mock daemon does not restart." }),
+    agentPurgePreview: async (_p, b) => (await purgePlan(b)).preview,
+    agentPurge: async (_p, b) => {
+      const plan = await purgePlan(b);
+      await store.delete(plan.keys);
+      return { deleted: plan.preview, index: { objects_read: objects.length, sessions_written: sessions.length, rollups_written: rollups.length, duration_ms: 12 } };
+    },
   };
 
   /** Runs a route the way the daemon would: validate the request, map errors, validate the response. */

@@ -6,6 +6,7 @@
  */
 import { z } from "zod";
 import { ConfigSchema, defaultConfig, endpointPort, isLocalEndpoint, type DevstationConfig } from "./config.ts";
+import { AGENT_TOOLS } from "./keys.ts";
 
 export const SETTING_PATHS = [
   "retention.agent_days",
@@ -109,6 +110,36 @@ export const RetentionPreviewSchema = z.object({
   total: z.object({ objects: count, bytes: count }),
 });
 export type RetentionPreview = z.infer<typeof RetentionPreviewSchema>;
+
+/**
+ * One-off purge of agent telemetry (`agent/` raw objects) by key date, as the retention sweeper
+ * deletes: an object goes when its key's day ended at least `older_than_days` days ago. Config is
+ * untouched. `tool` limits it to one agent tool.
+ */
+export const AgentPurgeInputSchema = z.object({
+  older_than_days: z.number().int().min(1),
+  tool: z.enum(AGENT_TOOLS).optional(),
+});
+export type AgentPurgeInput = z.infer<typeof AgentPurgeInputSchema>;
+
+/** What a purge deletes (preview) or deleted: per area (`agent/<tool>/<signal>`, largest first) and in total. */
+export const AgentPurgePreviewSchema = z.object({
+  listed_at: isoTime,
+  older_than_days: z.number().int().min(1),
+  tool: z.enum(AGENT_TOOLS).nullable(),
+  /** The first day kept: objects whose key day is earlier go. */
+  keep_from: z.iso.date(),
+  areas: z.array(z.object({ area: z.string(), objects: count, bytes: count })),
+  total: z.object({ objects: count, bytes: count }),
+});
+export type AgentPurgePreview = z.infer<typeof AgentPurgePreviewSchema>;
+
+export const AgentPurgeResultSchema = z.object({
+  deleted: AgentPurgePreviewSchema,
+  /** The index rebuild that followed (sessions and rollups now reflect only what is left). */
+  index: z.object({ objects_read: count, sessions_written: count, rollups_written: count, duration_ms: z.number().nonnegative() }),
+});
+export type AgentPurgeResult = z.infer<typeof AgentPurgeResultSchema>;
 
 export const ConfigPreviewSchema = z.object({
   changes: z.array(SettingChangeSchema),

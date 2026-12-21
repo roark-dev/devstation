@@ -54,6 +54,20 @@ function addHour(m: Map<string, HourSize>, hour: string, o: StoreObject): void {
   m.set(hour, h);
 }
 
+interface ToolSize extends Size {
+  by_signal: Record<string, Size>;
+  oldest_hour: string | null;
+}
+
+function sorted<T>(r: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(r).toSorted(([x], [y]) => (x < y ? -1 : 1)));
+}
+
+/** `YYYY/MM/DD/HH` → `YYYY-MM-DD`. */
+function hourDay(hour: string | null): string | null {
+  return hour === null ? null : hour.slice(0, 10).replaceAll("/", "-");
+}
+
 function sumSizes(xs: Iterable<Size>): Size {
   const out = { bytes: 0, objects: 0 };
   for (const x of xs) {
@@ -138,22 +152,34 @@ export class StorageAccountant {
 
   private snapshot(state: State, full: boolean): StorageSnapshot {
     const now = this.deps.clock.now();
-    const byTool: Record<string, Size> = {};
+    const byTool: Record<string, ToolSize> = {};
     const byWorktree: Record<string, Size> = {};
     for (const [p, hours] of state.prefixes) {
       const size = sumSizes(hours.values());
-      const [top, a] = p.split("/");
-      const bucket = top === "agent" ? byTool : byWorktree;
+      const [top, a, signal] = p.split("/");
       const name = a ?? "";
-      bucket[name] = sumSizes([bucket[name] ?? { bytes: 0, objects: 0 }, size]);
+      if (top !== "agent") {
+        byWorktree[name] = sumSizes([byWorktree[name] ?? { bytes: 0, objects: 0 }, size]);
+        continue;
+      }
+      const t = byTool[name] ?? { bytes: 0, objects: 0, by_signal: {}, oldest_hour: null };
+      const sig = signal ?? "";
+      const oldest = [...hours.keys()].toSorted()[0] ?? null;
+      byTool[name] = {
+        ...sumSizes([t, size]),
+        by_signal: { ...t.by_signal, [sig]: sumSizes([t.by_signal[sig] ?? { bytes: 0, objects: 0 }, size]) },
+        oldest_hour: oldest === null || (t.oldest_hour !== null && t.oldest_hour < oldest) ? t.oldest_hour : oldest,
+      };
     }
-    const sorted = (r: Record<string, Size>): Record<string, Size> => Object.fromEntries(Object.entries(r).toSorted(([x], [y]) => (x < y ? -1 : 1)));
     return {
       schema_version: 1,
       date: isoDay(now),
       taken_at: now.toISOString(),
       full,
-      agent: { ...sumSizes(Object.values(byTool)), by_tool: sorted(byTool) },
+      agent: {
+        ...sumSizes(Object.values(byTool)),
+        by_tool: sorted(Object.fromEntries(Object.entries(byTool).map(([k, t]) => [k, { ...t, by_signal: sorted(t.by_signal) }]))),
+      },
       app: { ...sumSizes(Object.values(byWorktree)), by_worktree: sorted(byWorktree) },
       index: state.index,
       other: state.other,
@@ -194,9 +220,13 @@ export class StorageAccountant {
     }
     const latest = snaps.at(-1);
     if (latest === undefined) {
-      return { taken_at: null, total_bytes: 0, agent: { bytes: 0, objects: 0, by_tool: [] }, app: { bytes: 0, objects: 0, by_worktree: [] }, index: { bytes: 0, objects: 0 }, trend: [], warnings: [] };
+      return { taken_at: null, total_bytes: 0, agent: { bytes: 0, objects: 0, by_tool: [], oldest_day: null, growth_bytes_per_day: null }, app: { bytes: 0, objects: 0, by_worktree: [] }, index: { bytes: 0, objects: 0 }, trend: [], warnings: [] };
     }
     const total = latest.agent.bytes + latest.app.bytes + latest.index.bytes + latest.other.bytes;
+    const first = snaps[0] ?? latest;
+    const days = (Date.parse(latest.date) - Date.parse(first.date)) / 86_400_000;
+    const growth = (a: number, b: number): number | null => (days > 0 ? Math.round((b - a) / days) : null);
+    const oldestHours = Object.values(latest.agent.by_tool).flatMap((t) => (t.oldest_hour === undefined || t.oldest_hour === null ? [] : [t.oldest_hour]));
     const warnings: StoragePanel["warnings"] = [];
     if (total > config.warnings.bucket_gb * GIB) {
       warnings.push({
@@ -215,8 +245,17 @@ export class StorageAccountant {
         bytes: latest.agent.bytes,
         objects: latest.agent.objects,
         by_tool: Object.entries(latest.agent.by_tool)
-          .map(([tool, s]) => ({ tool, ...s }))
+          .map(([tool, s]) => ({
+            tool,
+            bytes: s.bytes,
+            objects: s.objects,
+            by_signal: Object.entries(s.by_signal ?? {}).map(([signal, x]) => ({ signal, ...x })),
+            oldest_day: hourDay(s.oldest_hour ?? null),
+            growth_bytes_per_day: growth(first.agent.by_tool[tool]?.bytes ?? 0, s.bytes),
+          }))
           .toSorted((a, b) => b.bytes - a.bytes || (a.tool < b.tool ? -1 : 1)),
+        oldest_day: hourDay(oldestHours.toSorted()[0] ?? null),
+        growth_bytes_per_day: growth(first.agent.bytes, latest.agent.bytes),
       },
       app: {
         bytes: latest.app.bytes,

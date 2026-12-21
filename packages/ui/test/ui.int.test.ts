@@ -187,6 +187,38 @@ describe("M6 in Chrome", () => {
     await page.close();
   });
 
+  it("Coding Sessions: agent storage equals direct sums; the purge previews, deletes only on confirm, and the figures follow", async () => {
+    const { page, errors } = await openPage(UI_PATHS.sessions);
+    await page.waitForSelector('[data-panel="storage"]');
+    const figure = async (name: string): Promise<number> => Number(await page.getAttribute(`[data-panel="storage"] [data-figure="${name}"]`, "data-bytes"));
+    expect(await figure("agent")).toBe(await sum("agent/"));
+    for (const sig of ["logs", "traces", "metrics"]) expect(await figure(`agent:codex:${sig}`)).toBe(await sum(`agent/codex/${sig}/`));
+    const before = (await server.mock.store.list("agent/")).length;
+
+    // A bad value is refused in the page (the input's min=1 blocks the submit); nothing is sent.
+    await page.fill('[data-purge-form] input[name="older_than_days"]', "0");
+    await page.click('[data-purge-form] button[type="submit"]');
+    expect(await page.$eval('[data-purge-form] input[name="older_than_days"]', (el) => (el instanceof HTMLInputElement ? el.validity.valid : null))).toBe(false);
+    expect(await page.locator("[data-purge-preview]").count()).toBe(0);
+    expect((await server.mock.store.list("agent/")).length).toBe(before);
+
+    await page.fill('[data-purge-form] input[name="older_than_days"]', "30");
+    await page.click('[data-purge-form] button[type="submit"]');
+    await page.waitForSelector("[data-purge-preview]");
+    const previewed = Number(await page.getAttribute("[data-purge-preview]", "data-preview-objects"));
+    expect(previewed).toBeGreaterThan(0);
+    expect((await server.mock.store.list("agent/")).length).toBe(before); // a preview deletes nothing
+
+    await page.click('button[data-action="confirm-purge"]');
+    await page.waitForFunction(() => document.querySelector("[data-notice]")?.textContent.startsWith("Deleted") === true);
+    expect((await server.mock.store.list("agent/")).length).toBe(before - previewed);
+    await page.waitForSelector("[data-purge-form]");
+    expect(await page.locator("[data-purge-preview]").count()).toBe(0);
+    expect(await figure("agent")).toBe(await sum("agent/"));
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   it("refuses a fixed port that is already in use (checked before binding)", async () => {
     await expect(startMockServer({ port: server.port })).rejects.toThrow(/in use/);
   });

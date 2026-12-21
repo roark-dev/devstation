@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { ApiErrorSchema, NotImplementedError, OverviewSchema, ROUTES, ServerEventSchema, type Logger } from "@devstation/contracts";
+import { ApiErrorSchema, NotImplementedError, OverviewSchema, ROUTES, STATE_FILES, ServerEventSchema, type Logger } from "@devstation/contracts";
+import { MemoryStore } from "@devstation/store";
 import { ConfigFileError, loadConfig, stateDir } from "../src/config.ts";
 import { startDaemon, type RunningDaemon } from "../src/daemon.ts";
 import { Scheduler } from "../src/scheduler.ts";
@@ -250,6 +251,42 @@ describe("cli", () => {
       ["/api/worktrees/a-b-1234/keep", { hours: 24 }],
       ["/api/worktrees/a-b-1234/keep", { hours: null }],
     ]);
+  });
+
+  it("telemetry purge: a dry run by default (from the store, no daemon needed); --yes deletes, audits and has the daemon rebuild the index; refuses < 1 day and a down daemon", async () => {
+    const NOW = new Date("2026-12-21T12:00:00Z");
+    const store = new MemoryStore("b", () => NOW);
+    await store.put("agent/codex/logs/2026/10/01/10/a.json.gz", "x".repeat(10));
+    await store.put("agent/claude-code/traces/2026/10/02/10/b.json.gz", "x".repeat(20));
+    await store.put("agent/claude-code/logs/2026/12/20/10/c.json.gz", "x".repeat(5));
+    const keys = (): string[] => [...store.objects.keys()].toSorted();
+    const all = keys();
+    const dir = tmp();
+    const calls: { url: string; body: unknown }[] = [];
+    const io = { ...fakeIo(dir, tmp(), calls), store: () => store, now: () => NOW };
+
+    expect(await runCli(["telemetry", "purge", "--older-than", "30"], io)).toBe(0);
+    expect(keys()).toEqual(all);
+    expect(JSON.parse(io.outs.join(""))).toMatchObject({ dry_run: true, older_than_days: 30, tool: null, keep_from: "2026-11-21", total: { objects: 2, bytes: 30 } });
+    expect(io.errs.join("")).toMatch(/dry run, nothing deleted; add --yes/);
+    expect(await runCli(["telemetry", "purge", "--older-than", "30", "--yes", "--dry-run"], io)).toBe(0);
+    expect(keys()).toEqual(all);
+    expect(calls).toEqual([]);
+
+    for (const bad of [["--older-than", "0"], ["--older-than", "x"], [], ["--older-than", "30", "--tool", "other"]]) {
+      expect(await runCli(["telemetry", "purge", ...bad], io)).toBe(2);
+    }
+    const down = { ...io, fetch: () => Promise.reject(new TypeError("fetch failed")) };
+    expect(await runCli(["telemetry", "purge", "--older-than", "30", "--yes"], down)).toBe(4);
+    expect(keys()).toEqual(all);
+
+    io.outs.length = 0;
+    expect(await runCli(["telemetry", "purge", "--older-than", "30", "--tool", "codex", "--yes"], io)).toBe(0);
+    expect(keys()).toEqual(all.filter((k) => !k.startsWith("agent/codex/")));
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(["/api/health", "/api/index/rebuild"]);
+    expect(JSON.parse(io.outs.join(""))).toMatchObject({ dry_run: false, deleted: { tool: "codex", total: { objects: 1, bytes: 10 } } });
+    const audit = fs.readFileSync(path.join(dir, STATE_FILES.auditLog), "utf8").trim().split("\n").map((l) => JSON.parse(l) as unknown);
+    expect(audit).toEqual([{ at: NOW.toISOString(), actor: "cli", action: "agentPurge", target: null, ok: true, detail: { older_than_days: 30, tool: "codex", keep_from: "2026-11-21", objects: 1, bytes: 10 } }]);
   });
 
   it("e2e runs the end-to-end script and exits non-zero when a step fails", async () => {

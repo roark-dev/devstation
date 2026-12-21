@@ -15,7 +15,16 @@
  */
 import { z } from "zod";
 import { ConfigSchema } from "./config.ts";
-import { ConfigPatchRequestSchema, ConfigPatchResponseSchema, ConfigPreviewSchema, ConfigViewSchema, DaemonRestartResponseSchema } from "./settings.ts";
+import {
+  AgentPurgeInputSchema,
+  AgentPurgePreviewSchema,
+  AgentPurgeResultSchema,
+  ConfigPatchRequestSchema,
+  ConfigPatchResponseSchema,
+  ConfigPreviewSchema,
+  ConfigViewSchema,
+  DaemonRestartResponseSchema,
+} from "./settings.ts";
 import {
   AgentInsightsInputSchema,
   AgentInsightsOutputSchema,
@@ -96,7 +105,24 @@ const SizeRow = z.object({ bytes: z.number().int().nonnegative(), objects: z.num
 export const StoragePanelSchema = z.object({
   taken_at: isoTime.nullable(),
   total_bytes: z.number().int().nonnegative(),
-  agent: SizeRow.extend({ by_tool: z.array(SizeRow.extend({ tool: z.string() })) }),
+  agent: SizeRow.extend({
+    by_tool: z.array(
+      SizeRow.extend({
+        tool: z.string(),
+        /** logs / traces / metrics (empty for snapshots taken before this field existed). */
+        by_signal: z.array(SizeRow.extend({ signal: z.string() })),
+        /** Day of the oldest hour partition (key date, i.e. when the collector wrote it); null if unknown. */
+        oldest_day: z.iso.date().nullable(),
+        growth_bytes_per_day: z.number().nullable(),
+      }),
+    ),
+    oldest_day: z.iso.date().nullable(),
+    /**
+     * Net change of agent bytes per day between the first and the latest daily snapshot in the trend
+     * (retention and purges count); null with fewer than two snapshot days.
+     */
+    growth_bytes_per_day: z.number().nullable(),
+  }),
   /** by_worktree is sorted largest first; `_unassigned` is its own row. */
   app: SizeRow.extend({
     by_worktree: z.array(SizeRow.extend({ worktree: z.string(), database_bytes: z.number().int().nonnegative().nullable() })),
@@ -286,6 +312,9 @@ export const ROUTES = {
   configGet: { method: "GET", path: "/api/config", request: null, response: ConfigViewSchema, module: "daemon", mutates: false },
   configPreview: { method: "POST", path: "/api/config/preview", request: ConfigPatchRequestSchema, response: ConfigPreviewSchema, module: "daemon", mutates: false, guarded: true },
   configPatch: { method: "PATCH", path: "/api/config", request: ConfigPatchRequestSchema, response: ConfigPatchResponseSchema, module: "daemon", mutates: true, guarded: true },
+  /** Web UI only (guarded). The CLI's `devstation telemetry purge` runs the same purge locally. */
+  agentPurgePreview: { method: "POST", path: "/api/telemetry/purge/preview", request: AgentPurgeInputSchema, response: AgentPurgePreviewSchema, module: "daemon", mutates: false, guarded: true },
+  agentPurge: { method: "POST", path: "/api/telemetry/purge", request: AgentPurgeInputSchema, response: AgentPurgeResultSchema, module: "daemon", mutates: true, guarded: true },
   daemonRestart: { method: "POST", path: "/api/daemon/restart", request: Empty, response: DaemonRestartResponseSchema, module: "daemon", mutates: true, guarded: true },
 } as const satisfies Record<string, RouteDef>;
 

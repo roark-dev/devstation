@@ -73,6 +73,30 @@ describe("storage accounting", () => {
     expect(panel.trend.map((t) => t.date)).toEqual(["2026-12-18", "2026-12-19"]);
   });
 
+  it("agent storage per tool and signal, oldest key day, and net growth per day from the daily snapshots", async () => {
+    const { rp, store, clock } = await setup();
+    await store.put("agent/codex/logs/2026/12/01/07/old.json.gz", "x".repeat(100));
+    const first = await rp.accountStorage({ full: true });
+    expect(first.agent.growth_bytes_per_day).toBeNull();
+    const codex = first.agent.by_tool.find((t) => t.tool === "codex");
+    expect(codex?.oldest_day).toBe("2026-12-01");
+    expect(first.agent.oldest_day).toBe("2026-12-01");
+    expect(first.agent.by_tool.find((t) => t.tool === "claude-code")?.oldest_day).toBe("2026-12-18");
+    for (const t of first.agent.by_tool) {
+      for (const sig of t.by_signal) expect(sig.bytes).toBe(rawBytes(store, `agent/${t.tool}/${sig.signal}/`));
+      expect(t.by_signal.reduce((n, x) => n + x.bytes, 0)).toBe(t.bytes);
+      expect(t.by_signal.reduce((n, x) => n + x.objects, 0)).toBe(t.objects);
+    }
+    expect(codex?.by_signal.map((x) => x.signal)).toEqual(["logs", "metrics", "traces"].filter((x) => rawBytes(store, `agent/codex/${x}/`) > 0));
+    // Two days later 1000 more bytes of Claude logs: 500 B/day.
+    clock.set("2026-12-20T04:30:00Z");
+    await store.put("agent/claude-code/logs/2026/12/20/04/new.json.gz", "x".repeat(1000));
+    const later = await rp.accountStorage({ full: true });
+    expect(later.agent.growth_bytes_per_day).toBe(500);
+    expect(later.agent.by_tool.find((t) => t.tool === "claude-code")?.growth_bytes_per_day).toBe(500);
+    expect(later.agent.by_tool.find((t) => t.tool === "codex")?.growth_bytes_per_day).toBe(0);
+  });
+
   it("warns when the bucket exceeds the configured size", async () => {
     const clock = new FixedClock("2026-12-18T04:30:00Z");
     const store = memStore(clock);

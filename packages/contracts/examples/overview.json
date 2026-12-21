@@ -10,14 +10,54 @@
         {
           "tool": "codex",
           "bytes": 260000,
-          "objects": 13
+          "objects": 13,
+          "by_signal": [
+            {
+              "signal": "logs",
+              "bytes": 60000,
+              "objects": 6
+            },
+            {
+              "signal": "metrics",
+              "bytes": 20000,
+              "objects": 2
+            },
+            {
+              "signal": "traces",
+              "bytes": 180000,
+              "objects": 5
+            }
+          ],
+          "oldest_day": "2026-12-18",
+          "growth_bytes_per_day": null
         },
         {
           "tool": "claude-code",
           "bytes": 40000,
-          "objects": 7
+          "objects": 7,
+          "by_signal": [
+            {
+              "signal": "logs",
+              "bytes": 25000,
+              "objects": 4
+            },
+            {
+              "signal": "metrics",
+              "bytes": 5000,
+              "objects": 1
+            },
+            {
+              "signal": "traces",
+              "bytes": 10000,
+              "objects": 2
+            }
+          ],
+          "oldest_day": "2026-12-18",
+          "growth_bytes_per_day": null
         }
-      ]
+      ],
+      "oldest_day": "2026-12-18",
+      "growth_bytes_per_day": 300000
     },
     "app": {
       "bytes": 4000,

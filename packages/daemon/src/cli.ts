@@ -1,15 +1,17 @@
 /**
  * `devstation` CLI: a thin client of the daemon API (DESIGN.md "CLI"). Every read command
- * takes --json. Three commands run locally by design: `shell-init` prints the shell hook (it runs
+ * takes --json. Four commands run locally by design: `shell-init` prints the shell hook (it runs
  * at every shell start and must not need the daemon), `agents setup` edits the user's own agent
- * settings under $HOME, and `e2e` starts its own isolated station.
+ * settings under $HOME, `e2e` starts its own isolated station, and `telemetry purge` deletes from
+ * the store itself (the daemon's purge route is web-UI-only) and then has the daemon rebuild the index.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { MANIFEST_FILE, ROUTES, UI_PATHS, type RouteName } from "@devstation/contracts";
-import { agentsSetup, shellInit } from "@devstation/ingest";
-import { loadConfig, stateDir } from "./config.ts";
+import { AgentPurgeInputSchema, MANIFEST_FILE, ROUTES, STATE_FILES, UI_PATHS, type DevstationConfig, type RouteName, type StoreClient } from "@devstation/contracts";
+import { agentPurgePlan, agentsSetup, purgeAgent, shellInit } from "@devstation/ingest";
+import { S3Store } from "@devstation/store";
+import { appendJsonLine, loadConfig, stateDir } from "./config.ts";
 
 export interface CliIo {
   out: (s: string) => void;
@@ -22,6 +24,9 @@ export interface CliIo {
   openUrl: (url: string) => void;
   /** Runs the end-to-end script; resolves true when every step passed (overridable in tests). */
   e2e?: (opts: { replay: boolean; out: (s: string) => void }) => Promise<boolean>;
+  /** The object store for `telemetry purge` (default an S3Store on `config.store`; tests pass a MemoryStore). */
+  store?: (config: DevstationConfig) => StoreClient;
+  now?: () => Date;
 }
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, notImplemented: 3, daemonDown: 4 } as const;
@@ -41,7 +46,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
       if (eq > 0) flags[a.slice(2, eq)] = a.slice(eq + 1);
       else {
         const next = argv[i + 1];
-        const valueFlags = new Set(["repo", "path", "hours"]);
+        const valueFlags = new Set(["repo", "path", "hours", "older-than", "tool"]);
         if (valueFlags.has(a.slice(2)) && next !== undefined && !next.startsWith("--")) {
           flags[a.slice(2)] = next;
           i++;
@@ -62,7 +67,8 @@ export const USAGE = `usage: devstation <command> [--json]
   worktree keep <id> [--hours <n> | --clear]
   reap [--dry-run] | db reset <id> [--from-scratch]
   agents setup [--dry-run] | shell-init [zsh|bash]
-  index rebuild | open [ui-path] | e2e [--replay]`;
+  index rebuild | open [ui-path] | e2e [--replay]
+  telemetry purge --older-than <days> [--tool claude-code|codex] [--dry-run | --yes]`;
 
 /** Finds the repo name from the nearest devstation.json above `dir`. */
 export function repoFromCwd(dir: string): string | null {
@@ -190,6 +196,33 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
       case cmd === "index rebuild":
         print(await call("indexRebuild"));
         return EXIT.ok;
+      case cmd === "telemetry purge": {
+        const parsed = AgentPurgeInputSchema.safeParse({
+          older_than_days: typeof flags["older-than"] === "string" ? Number(flags["older-than"]) : Number.NaN,
+          ...(typeof flags.tool === "string" ? { tool: flags.tool } : {}),
+        });
+        if (!parsed.success) throw new CliError(EXIT.usage, "usage: devstation telemetry purge --older-than <days ≥ 1> [--tool claude-code|codex] [--dry-run | --yes]");
+        const store = (io.store ?? ((c: DevstationConfig) => new S3Store(c.store)))(config);
+        const now = (io.now ?? (() => new Date()))();
+        if (flags.yes !== true || flags["dry-run"] === true) {
+          print({ dry_run: true, ...(await agentPurgePlan(store, parsed.data, now)).preview });
+          io.err("devstation: dry run, nothing deleted; add --yes to delete");
+          return EXIT.ok;
+        }
+        // The index must be rebuilt after deleting: refuse up front rather than leave it stale.
+        if (!(await daemonUp())) throw new CliError(EXIT.daemonDown, `devstationd is not reachable at ${base}; it rebuilds the index after a purge: run \`devstation up\` first`);
+        const deleted = await purgeAgent(store, parsed.data, now);
+        appendJsonLine(path.join(stateDir(io.env), STATE_FILES.auditLog), {
+          at: now.toISOString(),
+          actor: "cli",
+          action: "agentPurge",
+          target: null,
+          ok: true,
+          detail: { older_than_days: deleted.older_than_days, tool: deleted.tool, keep_from: deleted.keep_from, objects: deleted.total.objects, bytes: deleted.total.bytes },
+        });
+        print({ dry_run: false, deleted, index: await call("indexRebuild") });
+        return EXIT.ok;
+      }
       case words[0] === "open": {
         const target = arg(1) ?? UI_PATHS.overview;
         io.openUrl(`${base}${target.startsWith("/") ? target : `/${target}`}`);

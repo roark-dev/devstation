@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
-import { ROUTES, type RouteName, type ServerEvent } from "@devstation/contracts";
+import { AgentPurgePreviewSchema, AgentPurgeResultSchema, ROUTES, type RouteName, type ServerEvent } from "@devstation/contracts";
 import { createMock, EXAMPLE_NOW, rebaseTimes } from "../src/mock/data.ts";
 import { storagePanelFromObjects } from "../src/mock/storage.ts";
 
@@ -77,6 +77,8 @@ const SAMPLE: Partial<Record<RouteName, { params?: Record<string, string>; body?
   tokenSpend: { body: { group_by: "model" } },
   indexRebuild: { body: {} },
   configPreview: { body: { set: { "retention.app_days": 7 } } },
+  agentPurgePreview: { body: { older_than_days: 30 } },
+  agentPurge: { body: { older_than_days: 30 } },
   configPatch: { body: { set: { "warnings.bucket_gb": 30 } } },
   daemonRestart: { body: {} },
 };
@@ -100,6 +102,22 @@ describe("mock API", () => {
     expect(nf.body).toMatchObject({ error: { code: "not_found" } });
     const guard = await mock.invoke("worktreeRemove", { id: "fixture-feat-x-1a2b" }, { dry_run: false });
     expect(guard.status).toBe(409);
+  });
+
+  it("agent purge: the preview lists the 45-day-old Codex objects, the purge deletes exactly those and the storage figures follow", async () => {
+    const mock = await createMock({ now: NOW });
+    const codexBefore = (await mock.store.list("agent/codex/")).length;
+    const preview = await mock.invoke("agentPurgePreview", {}, { older_than_days: 30 });
+    const p = AgentPurgePreviewSchema.parse(preview.body);
+    expect(p.total.objects).toBeGreaterThan(0);
+    expect(p.areas.every((a) => a.area.startsWith("agent/codex/"))).toBe(true);
+    expect((await mock.invoke("agentPurgePreview", {}, { older_than_days: 0 })).status).toBe(400);
+    expect((await mock.invoke("agentPurgePreview", {}, { older_than_days: 30, tool: "claude-code" })).body).toMatchObject({ total: { objects: 0, bytes: 0 } });
+    const done = AgentPurgeResultSchema.parse((await mock.invoke("agentPurge", {}, { older_than_days: 30 })).body);
+    expect(done.deleted.total).toEqual(p.total);
+    expect((await mock.store.list("agent/codex/")).length).toBe(codexBefore - p.total.objects);
+    const o = await mock.overview();
+    expect(o.storage.agent.bytes).toBe(await sumUnder(mock.store, "agent/"));
   });
 
   it("the overview's storage figures equal a direct sum of the store's object sizes per prefix", async () => {

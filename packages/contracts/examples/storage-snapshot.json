@@ -9,11 +9,41 @@
     "by_tool": {
       "claude-code": {
         "bytes": 40000,
-        "objects": 7
+        "objects": 7,
+        "by_signal": {
+          "logs": {
+            "bytes": 25000,
+            "objects": 4
+          },
+          "metrics": {
+            "bytes": 5000,
+            "objects": 1
+          },
+          "traces": {
+            "bytes": 10000,
+            "objects": 2
+          }
+        },
+        "oldest_hour": "2026/12/18/04"
       },
       "codex": {
         "bytes": 260000,
-        "objects": 13
+        "objects": 13,
+        "by_signal": {
+          "logs": {
+            "bytes": 60000,
+            "objects": 6
+          },
+          "metrics": {
+            "bytes": 20000,
+            "objects": 2
+          },
+          "traces": {
+            "bytes": 180000,
+            "objects": 5
+          }
+        },
+        "oldest_hour": "2026/12/18/04"
       }
     }
   },

@@ -21,6 +21,7 @@ import { formatAge, formatBytes, formatCount, formatDuration, formatTime, format
 import { html, raw, type Html } from "./html.ts";
 import { NAV, type UiRoute } from "./routes.ts";
 import { renderDashboard } from "./dashboard.ts";
+import { areasTable, renderAgentStorage } from "./storage-view.ts";
 import { WINDOWS, type ScreenData, type SettingsDraft, type SystemInfo } from "./screens.ts";
 
 // ---------------------------------------------------------------- layout
@@ -348,7 +349,9 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
     }
     case "sessions":
       return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted">Agent activity in the last ${WINDOWS.sessionsDays} days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}
+        ${note}
         ${renderDashboard(d.insights)}
+        ${renderAgentStorage(d.storage, d.purge)}
         <details class="panel sessions-list" data-sessions-list data-keep-open="sessions"><summary>Show sessions (${d.items.length})</summary>${sessionsTable(d.items, now)}</details>`;
     case "session": {
       const s = d.summary;
@@ -449,10 +452,7 @@ function retentionPreview(p: ConfigPreview): Html {
         <table><thead><tr><th>Rule</th><th class="num">Days</th><th class="num">Objects</th><th class="num">Size</th></tr></thead><tbody>
           ${r.rules.map((x) => html`<tr data-preview-rule="${x.path}"><td><code>${x.prefix}</code></td><td class="num">${x.from_days} → ${x.to_days}</td><td class="num">${formatCount(x.objects)}</td><td class="num">${bytes(x.bytes)}</td></tr>`)}
         </tbody></table>
-        <table><thead><tr><th>Area</th><th class="num">Objects</th><th class="num">Size</th></tr></thead><tbody>
-          ${r.areas.length === 0 ? empty(3, "Nothing is old enough yet.") : null}
-          ${r.areas.map((a) => html`<tr data-preview-area="${a.area}"><td><code>${a.area}</code></td><td class="num">${formatCount(a.objects)}</td><td class="num">${bytes(a.bytes)}</td></tr>`)}
-        </tbody></table>`}
+        ${areasTable(r.areas, "Nothing is old enough yet.")}`}
     <div class="actions">
       <button type="button" class="danger" data-action="confirm-save">Delete and save</button>
       <button type="button" data-action="cancel-save">Cancel</button>

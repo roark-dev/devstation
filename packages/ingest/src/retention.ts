@@ -6,11 +6,14 @@
 import {
   TOP_PREFIXES,
   retentionDecreases,
+  type AgentPurgeInput,
+  type AgentPurgePreview,
   type DevstationConfig,
   type LifecycleRule,
   type RetentionPreview,
   type SettingPath,
   type StoreClient,
+  type StoreObject,
 } from "@devstation/contracts";
 
 const DAY_MS = 86_400_000;
@@ -105,15 +108,63 @@ export async function retentionPreview(store: StoreClient, current: DevstationCo
       if (!expired.has(o.key)) continue;
       objects++;
       bytes += o.size;
-      const a = areas.get(keyArea(o.key)) ?? { objects: 0, bytes: 0 };
-      areas.set(keyArea(o.key), { objects: a.objects + 1, bytes: a.bytes + o.size });
+      addArea(areas, o);
     }
     rules.push({ path, prefix: rule.prefix, from_days: before.get(rule.id) ?? rule.expiration_days, to_days: rule.expiration_days, objects, bytes });
   }
   return {
     listed_at: now.toISOString(),
     rules,
-    areas: [...areas].map(([area, v]) => ({ area, ...v })).toSorted((a, b) => b.bytes - a.bytes || a.area.localeCompare(b.area)),
+    areas: areaRows(areas),
     total: { objects: rules.reduce((n, r) => n + r.objects, 0), bytes: rules.reduce((n, r) => n + r.bytes, 0) },
   };
+}
+
+type Areas = Map<string, { objects: number; bytes: number }>;
+
+function addArea(areas: Areas, o: StoreObject): void {
+  const a = areas.get(keyArea(o.key)) ?? { objects: 0, bytes: 0 };
+  areas.set(keyArea(o.key), { objects: a.objects + 1, bytes: a.bytes + o.size });
+}
+
+/** Largest first, then by name. */
+function areaRows(areas: Areas): { area: string; objects: number; bytes: number }[] {
+  return [...areas].map(([area, v]) => ({ area, ...v })).toSorted((a, b) => b.bytes - a.bytes || a.area.localeCompare(b.area));
+}
+
+/**
+ * A one-off agent telemetry purge: the `agent/` (or `agent/<tool>/`) objects whose key day ended at
+ * least `older_than_days` days ago, the sweeper's test with `expiration_days = older_than_days`.
+ */
+export async function agentPurgePlan(store: StoreClient, input: AgentPurgeInput, now: Date): Promise<{ preview: AgentPurgePreview; keys: string[] }> {
+  const rule: LifecycleRule = {
+    id: "devstation-agent-purge",
+    prefix: input.tool === undefined ? TOP_PREFIXES.agent : `${TOP_PREFIXES.agent}${input.tool}/`,
+    expiration_days: input.older_than_days,
+  };
+  const listed = await store.list(rule.prefix);
+  const expired = new Set(expiredKeys(listed.map((o) => o.key), [rule], now));
+  const areas: Areas = new Map();
+  const victims = listed.filter((o) => expired.has(o.key));
+  for (const o of victims) addArea(areas, o);
+  // The first day kept: the day after the latest day whose end is `older_than_days` days back.
+  const lastGone = Math.floor((now.getTime() - (input.older_than_days + 1) * DAY_MS) / DAY_MS) * DAY_MS;
+  return {
+    keys: victims.map((o) => o.key),
+    preview: {
+      listed_at: now.toISOString(),
+      older_than_days: input.older_than_days,
+      tool: input.tool ?? null,
+      keep_from: new Date(lastGone + DAY_MS).toISOString().slice(0, 10),
+      areas: areaRows(areas),
+      total: { objects: victims.length, bytes: victims.reduce((n, o) => n + o.size, 0) },
+    },
+  };
+}
+
+/** Deletes what `agentPurgePlan` lists (in batches of 1000); returns what was deleted. */
+export async function purgeAgent(store: StoreClient, input: AgentPurgeInput, now: Date): Promise<AgentPurgePreview> {
+  const plan = await agentPurgePlan(store, input, now);
+  for (let i = 0; i < plan.keys.length; i += 1000) await store.delete(plan.keys.slice(i, i + 1000));
+  return plan.preview;
 }

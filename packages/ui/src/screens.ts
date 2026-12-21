@@ -2,7 +2,8 @@
  * Screen data loaders. Each screen's data comes only from contract routes through the
  * typed client; rendering lives in views.ts and is pure.
  */
-import { FieldErrorsSchema, SETTING_FIELDS, SETTING_PATHS, getPath } from "@devstation/contracts";
+import { AgentPurgeInputSchema, FieldErrorsSchema, SETTING_FIELDS, SETTING_PATHS, getPath, type AgentPurgeInput } from "@devstation/contracts";
+import { formatBytes } from "./format.ts";
 import type {
   AgentInsightsOutput,
   ConfigPreview,
@@ -15,12 +16,14 @@ import type {
   TokenSpendOutput,
   SettingPath,
   SettingValue,
+  StoragePanel,
   WorktreeDetail,
 } from "@devstation/contracts";
 import type { z } from "zod";
 import type { ROUTES } from "@devstation/contracts";
 import { ApiCallError, type ApiClient } from "./api.ts";
 import type { UiRoute } from "./routes.ts";
+import { EMPTY_PURGE, type PurgeState } from "./storage-view.ts";
 
 export type SystemInfo = z.output<(typeof ROUTES)["system"]["response"]>;
 export type SpanSummary = Extract<z.output<(typeof ROUTES)["telemetryGet"]["response"]>, { view: "summary" }>["spans"][number];
@@ -32,7 +35,7 @@ export type ScreenData =
    * `repo`: the filter in effect; `repos`: every repo seen in the window. `insights`: agent_insights
    * grouped by tool with row insights, for the dashboard (same window and filter).
    */
-  | { screen: "sessions"; items: SessionListItem[]; repo: string | null; repos: string[]; insights: AgentInsightsOutput }
+  | { screen: "sessions"; items: SessionListItem[]; repo: string | null; repos: string[]; insights: AgentInsightsOutput; storage: StoragePanel; purge: PurgeState }
   | { screen: "session"; id: string; summary: SessionView | null; timeline: TimelineEntry[] }
   | { screen: "appLogs"; items: RequestListItem[] }
   | { screen: "trace"; id: string; canonical: RequestListItem[]; spans: SpanSummary[]; timeline: TimelineEntry[] }
@@ -77,15 +80,17 @@ export async function loadScreen(api: ApiClient, route: UiRoute, now: Date): Pro
       const from = daysBefore(now, WINDOWS.sessionsDays);
       const to = now.toISOString();
       const repo = route.repo === undefined ? {} : { repo: route.repo };
-      const [all, insights] = await Promise.all([
+      const [all, insights, storage] = await Promise.all([
         api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200 } }),
         api.call("agentInsights", { body: { group_by: "tool", from, to, row_insights: true, limit: 10, ...repo } }),
+        api.call("storage"),
       ]);
       const allItems = all.kind === "agent" ? all.items : [];
       const repos = [...new Set(allItems.flatMap((i) => (i.repo === null ? [] : [i.repo])))].toSorted();
-      if (route.repo === undefined) return { screen: "sessions", items: allItems, repo: null, repos, insights };
+      const base = { screen: "sessions", repos, insights, storage, purge: EMPTY_PURGE } as const;
+      if (route.repo === undefined) return { ...base, items: allItems, repo: null };
       const out = await api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200, ...repo } });
-      return { screen: "sessions", items: out.kind === "agent" ? out.items : [], repo: route.repo, repos, insights };
+      return { ...base, items: out.kind === "agent" ? out.items : [], repo: route.repo };
     }
     case "session": {
       const [summary, timeline] = await Promise.all([
@@ -237,4 +242,17 @@ export async function saveSettings(api: ApiClient, set: Partial<Record<SettingPa
 export async function restartDaemon(api: ApiClient): Promise<{ restarting: boolean; message: string }> {
   const r = await api.call("daemonRestart", { body: {} });
   return { restarting: r.restarting, message: r.message };
+}
+
+/** What the purge form asks for, or a message saying why it cannot be sent. */
+export function purgeInput(days: string, tool: string): { ok: true; input: AgentPurgeInput } | { ok: false; error: string } {
+  const r = AgentPurgeInputSchema.safeParse({ older_than_days: days.trim() === "" ? Number.NaN : Number(days), ...(tool === "" ? {} : { tool }) });
+  return r.success ? { ok: true, input: r.data } : { ok: false, error: "Enter a whole number of days, 1 or more." };
+}
+
+/** The confirmed purge; returns the notice to show. */
+export async function runPurge(api: ApiClient, input: AgentPurgeInput): Promise<string> {
+  const r = await api.call("agentPurge", { body: input });
+  const d = r.deleted;
+  return `Deleted ${d.total.objects.toLocaleString("en-US")} objects (${formatBytes(d.total.bytes)}) of ${d.tool ?? "agent"} telemetry dated before ${d.keep_from}; index rebuilt (${r.index.sessions_written} sessions, ${r.index.rollups_written} days of spend).`;
 }

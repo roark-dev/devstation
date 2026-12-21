@@ -6,7 +6,7 @@ export { createIngestModule, parsePrometheus, PROBE, type IngestOptions } from "
 export { renderCollectorConfig, collectorConfigObject, usesLocalStore, collectorStoreEndpoint, CONTAINER } from "./collector.ts";
 export { renderCompose, renderElasticMqConfig, composeObject, usesLocalQueue, DEFAULT_PROJECT, SERVICES, VOLUMES } from "./compose.ts";
 export { routingSteps, renderOttl, evaluateRouting, type Step } from "./routing.ts";
-export { lifecycleRules, lifecycleMatches, expiredKeys, keyArea, keyDay, retentionPreview, sweep } from "./retention.ts";
+export { lifecycleRules, lifecycleMatches, expiredKeys, keyArea, keyDay, retentionPreview, sweep, agentPurgePlan, purgeAgent } from "./retention.ts";
 export {
   agentsSetup,
   checkClaude,

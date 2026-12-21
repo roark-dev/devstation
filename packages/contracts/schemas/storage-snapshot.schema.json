@@ -50,6 +50,38 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "by_signal": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "objects": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "bytes",
+                    "objects"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "oldest_hour": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [

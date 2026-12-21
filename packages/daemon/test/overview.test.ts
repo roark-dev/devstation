@@ -87,7 +87,13 @@ function activity(id: string, over: Partial<WorktreeActivity> = {}): WorktreeAct
 const storage: StoragePanel = {
   taken_at: iso(MIN),
   total_bytes: 300,
-  agent: { bytes: 100, objects: 2, by_tool: [{ tool: "codex", bytes: 100, objects: 2 }] },
+  agent: {
+    bytes: 100,
+    objects: 2,
+    by_tool: [{ tool: "codex", bytes: 100, objects: 2, by_signal: [{ signal: "logs", bytes: 100, objects: 2 }], oldest_day: null, growth_bytes_per_day: null }],
+    oldest_day: null,
+    growth_bytes_per_day: null,
+  },
   app: {
     bytes: 150,
     objects: 3,

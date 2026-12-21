@@ -38,6 +38,7 @@ import {
 } from "@devstation/contracts";
 import { appendJsonLine } from "./config.ts";
 import type { EventBus } from "./events.ts";
+import type { AgentPurgeService } from "./purge.ts";
 import type { JobStatus } from "./scheduler.ts";
 import type { SettingsService } from "./settings.ts";
 
@@ -64,6 +65,8 @@ export interface ServerDeps {
   /** Per-daemon token for `guarded` routes; put into the web UI page this daemon serves. */
   token: string;
   settings: SettingsService;
+  /** `POST /api/telemetry/purge[/preview]`: one-off agent telemetry purge. */
+  purge: AgentPurgeService;
   /** `POST /api/daemon/restart`: restarts under the LaunchAgent, otherwise says what to run. */
   restart(): DaemonRestartResponse;
 }
@@ -124,6 +127,11 @@ export function handlers(d: ServerDeps): Record<RouteName, Handler> {
     configPreview: (_p, b) => d.settings.preview(ConfigPatchRequestSchema.parse(b)),
     configPatch: (_p, b, ctx) =>
       d.settings.patch(ConfigPatchRequestSchema.parse(b), (a) => {
+        ctx.audit = { ...a };
+      }),
+    agentPurgePreview: (_p, b) => d.purge.preview(parse(R.agentPurgePreview.request, b)),
+    agentPurge: (_p, b, ctx) =>
+      d.purge.purge(parse(R.agentPurge.request, b), (a) => {
         ctx.audit = { ...a };
       }),
     daemonRestart: (_p, _b, ctx) => {

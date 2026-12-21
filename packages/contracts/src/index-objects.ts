@@ -326,7 +326,17 @@ export const StorageSnapshotSchema = z.object({
   taken_at: isoTime,
   /** true when produced by a full listing rather than an incremental update. */
   full: z.boolean(),
-  agent: SizeSchema.extend({ by_tool: z.record(z.string(), SizeSchema) }),
+  agent: SizeSchema.extend({
+    by_tool: z.record(
+      z.string(),
+      SizeSchema.extend({
+        /** Per signal (absent in snapshots written before it existed). */
+        by_signal: z.record(z.string(), SizeSchema).optional(),
+        /** Oldest hour partition `YYYY/MM/DD/HH` (absent in older snapshots). */
+        oldest_hour: z.string().nullable().optional(),
+      }),
+    ),
+  }),
   app: SizeSchema.extend({ by_worktree: z.record(z.string(), SizeSchema) }),
   index: SizeSchema,
   other: SizeSchema,
