@@ -31,6 +31,8 @@ const CLAUDE = {
   toolName: "tool_name",
   success: "success",
   prompt: "prompt",
+  /** Newer Claude Code versions also send the prompt here. */
+  promptText: "prompt_text",
   response: "response",
   error: "error",
   toolInput: "tool_input",
@@ -190,6 +192,14 @@ export interface EventInfo {
 }
 
 /** Classifies one agent record for the timeline and the session counters. */
+/** Claude Code sends `<REDACTED>` unless prompt logging is on (`OTEL_LOG_USER_PROMPTS=1`). */
+const REDACTED = "<REDACTED>";
+
+/** The first recorded prompt text; `<REDACTED>` when only a redacted one was sent. */
+function recordedPrompt(...candidates: (string | null)[]): string | null {
+  return candidates.find((c) => c !== null && c !== REDACTED) ?? candidates.find((c) => c !== null) ?? null;
+}
+
 export function classify(tool: AgentTool, rec: DecodedRecord): EventInfo {
   const name = eventNameOf(tool, rec) ?? "(unnamed)";
   const base: EventInfo = {
@@ -201,14 +211,15 @@ export function classify(tool: AgentTool, rec: DecodedRecord): EventInfo {
     durationMs: rec.durationMs,
     text: rec.body,
   };
-  if (rec.signal === "traces") return { ...base, type: "span", text: null };
+  // Tool spans (`claude_code.tool*`, Codex `exec_command`, ...) name their tool like the tool events do.
+  if (rec.signal === "traces") return { ...base, type: "span", toolName: str(rec, tool === "claude-code" ? CLAUDE.toolName : CODEX.toolName), text: null };
   if (rec.signal !== "logs") return base;
   if (tool === "claude-code") {
     const ev = name.slice(CLAUDE.prefix.length);
     const durationMs = num(rec, CLAUDE.durationMs);
     switch (ev) {
       case CLAUDE.events.user_prompt:
-        return { ...base, type: "user_prompt", text: str(rec, CLAUDE.prompt) };
+        return { ...base, type: "user_prompt", text: recordedPrompt(str(rec, CLAUDE.prompt), str(rec, CLAUDE.promptText)) };
       case CLAUDE.events.api_request:
         return { ...base, type: "api_request", durationMs, text: null };
       case CLAUDE.events.api_error:

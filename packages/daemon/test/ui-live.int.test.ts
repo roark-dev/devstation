@@ -15,6 +15,8 @@ import { mcpList, poll, runE2e, type E2eState } from "../src/e2e.ts";
 import type { Station } from "../src/station.ts";
 
 const SESSION = "e6a551c0-feac-4778-9ffa-e98f64eec6c2";
+/** The fixture session's prompt (`packages/contracts/fixtures/otlp/claude-code/logs.jsonl`). */
+const CLAUDE_PROMPT = "Run the shell command 'echo devstation-fixture' with the Bash tool, then reply with exactly: DONE";
 
 let uiDir = "";
 let browser: Browser;
@@ -68,6 +70,18 @@ async function checkUi(s: Station, st: E2eState): Promise<void> {
     await page.waitForSelector(selector, { timeout: 30_000 });
     expect(await page.locator("[data-error]").count(), p).toBe(0);
     expect(errors, p).toEqual([]);
+    await page.close();
+  }
+
+  // The session timeline shows the recorded prompt text, and the tool of each tool step.
+  {
+    const { page } = await openPage(s, UI_PATHS.session(SESSION));
+    const prompt = page.locator('[data-entry="user_prompt"] pre');
+    await prompt.first().waitFor({ timeout: 30_000 });
+    expect(await prompt.allTextContents()).toEqual([CLAUDE_PROMPT]);
+    const toolSpan = page.locator('[data-entry="span"]', { hasText: "claude_code.tool.execution" });
+    expect(await toolSpan.locator(".tag").allTextContents()).toEqual(["Bash"]);
+    expect(await page.locator('[data-entry="tool_result"] .tag').allTextContents()).toEqual(["Bash"]);
     await page.close();
   }
 

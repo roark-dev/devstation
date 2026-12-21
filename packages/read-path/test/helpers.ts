@@ -128,6 +128,8 @@ export interface SynthCall {
   worktree: string | null;
   /** Adds a user prompt event to the same object. */
   prompt?: string;
+  /** Prompt attributes instead of `prompt` (e.g. Claude Code's `prompt_text`). */
+  promptAttrs?: Record<string, string>;
   /** Adds a failed tool_result event to the same object. */
   failedTool?: boolean;
 }
@@ -144,11 +146,15 @@ export function synthObject(calls: readonly SynthCall[], writeAt: number, file: 
     const base = tool === "claude-code" ? [kv("session.id", c.session)] : [kv("conversation.id", c.session)];
     if (c.worktree !== null) base.push(kv("devstation.worktree", c.worktree));
     const out: Record<string, unknown>[] = [];
-    if (c.prompt !== undefined) {
+    if (c.prompt !== undefined || c.promptAttrs !== undefined) {
       out.push({
         timeUnixNano: nanos,
         body: { stringValue: tool === "claude-code" ? "claude_code.user_prompt" : "" },
-        attributes: [...base, kv("event.name", tool === "claude-code" ? "user_prompt" : "codex.user_prompt"), kv("prompt", c.prompt)],
+        attributes: [
+          ...base,
+          kv("event.name", tool === "claude-code" ? "user_prompt" : "codex.user_prompt"),
+          ...Object.entries(c.promptAttrs ?? { prompt: c.prompt ?? "" }).map(([k, v]) => kv(k, v)),
+        ],
       });
     }
     if (c.failedTool === true) {

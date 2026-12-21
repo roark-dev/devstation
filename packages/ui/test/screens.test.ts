@@ -90,6 +90,31 @@ describe("screens on mock data (logic level)", () => {
     await expect(runWorktreeAction(api, "reap", "fixture-feat-x-1a2b")).rejects.toThrow(/refusing/);
   });
 
+  it("the session page shows the prompt text, and the tool and duration of tool steps", () => {
+    const base = { duration_ms: null, model: null, tool_name: null, success: null, tokens: null, text: null, trace_id: null, span_id: null, source_key: "agent/claude-code/logs/k" };
+    const prompt = "Run the shell command 'echo <b>devstation-fixture</b>' with the Bash tool";
+    const out = renderScreen(
+      {
+        screen: "session",
+        id: "s1",
+        summary: null,
+        timeline: [
+          { ...base, at: EXAMPLE_NOW, type: "user_prompt", name: "claude_code.user_prompt", text: prompt },
+          { ...base, at: EXAMPLE_NOW, type: "span", name: "claude_code.tool", tool_name: "Bash", duration_ms: 886 },
+        ],
+      },
+      NOW,
+    ).value;
+    const row = (type: string): string => {
+      const start = out.indexOf(`data-entry="${type}"`);
+      return out.slice(start, out.indexOf("</tr>", start));
+    };
+    // Escaped, inside the prompt row.
+    expect(row("user_prompt")).toContain("<pre>Run the shell command &#39;echo &lt;b&gt;devstation-fixture&lt;/b&gt;&#39; with the Bash tool</pre>");
+    expect(row("span")).toContain('<span class="tag">Bash</span>');
+    expect(row("span")).toMatch(/886 ms|0\.9 s/);
+  });
+
   it("an unknown worktree is a not_found API error, surfaced to the page", async () => {
     const mock = await createMock({ now: NOW });
     await expect(loadScreen(inProcess(mock), { screen: "worktree", id: "nope" }, NOW)).rejects.toThrow(/unknown worktree/);
