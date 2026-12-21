@@ -4728,8 +4728,19 @@
           "type": "string"
         },
         "repo": {
-          "description": "Agent sessions only: the repo (main checkout folder name) the session started in.",
-          "type": "string"
+          "description": "Agent sessions only: the repo (main checkout folder name) the session started in; a list of repos matches any of them.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
         },
         "service": {
           "description": "app: service name; agent: the session's `service.name` (e.g. `claude-code`, `codex_exec`).",
@@ -7466,8 +7477,19 @@
           "type": "string"
         },
         "repo": {
-          "description": "The session's repo (see telemetry_list).",
-          "type": "string"
+          "description": "The session's repo, or a list of repos matching any of them (see telemetry_list).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -7694,7 +7716,19 @@
           "type": "string"
         },
         "repo": {
-          "type": "string"
+          "description": "The session's repo, or a list of repos matching any of them (see telemetry_list).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
         },
         "session": {
           "description": "Restrict to one session id.",

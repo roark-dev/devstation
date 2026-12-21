@@ -127,90 +127,145 @@ describe("screens on mock data (logic level)", () => {
     expect(panel).toContain(`of ${data.summary.turns.count} turns`);
   });
 
-  it("sessions show repo, worktree and branch, and filter by repo; the session page names them and their source", async () => {
+  it("sessions show repo, worktree and branch, and filter by a set of repos; repo links open that one repo; the session page names them and their source", async () => {
     const mock = await createMock({ now: NOW });
     const api = inProcess(mock);
     const all = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
     if (all.screen !== "sessions") throw new Error("expected sessions");
-    expect(all.repos).toEqual(["fixture"]);
+    expect(all.repos).toEqual(["fixture", "scaffold"]);
+    expect(all.selected).toEqual([]);
     const out = renderScreen(all, NOW).value;
     expect(out).toContain("<h1 data-screen-title>Coding Sessions</h1>");
     expect(out).toContain("<th>Repo</th>");
     expect(out).toContain("<th>Branch</th>");
     expect(out).toContain(`href="${UI_PATHS.sessions}?repo=fixture"`);
     expect(attr(out, "data-repo")).toEqual(all.items.map((i) => i.repo ?? ""));
-    const filtered = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}?repo=fixture`), NOW);
-    if (filtered.screen !== "sessions") throw new Error("expected sessions");
-    expect(filtered.repo).toBe("fixture");
-    expect(filtered.items.length).toBe(all.items.length);
+    const one = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}?repo=fixture`), NOW);
+    if (one.screen !== "sessions") throw new Error("expected sessions");
+    expect(one.selected).toEqual(["fixture"]);
+    expect(one.repos).toEqual(all.repos); // the options stay every repo in the window
+    expect(one.items.map((i) => i.repo)).toEqual(["fixture"]);
+    const both = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}?repo=scaffold&repo=fixture`), NOW);
+    if (both.screen !== "sessions") throw new Error("expected sessions");
+    expect(both.selected).toEqual(["fixture", "scaffold"]);
+    expect(both.items.map((i) => i.session_id).toSorted()).toEqual(all.items.map((i) => i.session_id).toSorted());
     const none = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}?repo=other`), NOW);
     if (none.screen !== "sessions") throw new Error("expected sessions");
     expect(none.items).toEqual([]);
-    expect(renderScreen(none, NOW).value).toContain("No sessions in this window.");
+    const noneOut = renderScreen(none, NOW).value;
+    expect(noneOut).toContain("No sessions in this window.");
+    expect(noneOut).toContain("No agent activity in this window.");
+    // A selected repo that is not in the window can still be unticked.
+    expect(noneOut).toContain('<input type="checkbox" name="repo" value="other" checked>');
     const page = renderScreen(await loadScreen(api, parseUiPath(UI_PATHS.session("e6a551c0-feac-4778-9ffa-e98f64eec6c2")), NOW), NOW).value;
     expect(page).toContain("<dt>Branch</dt><dd>main</dd>");
     expect(page).toContain("OTel tags (Devstation shell hook)");
+    expect(page).toContain(`href="${UI_PATHS.sessions}?repo=fixture"`);
   });
 
-  it("Coding Sessions is a dashboard: cache hit rate overall and per tool, tokens by category, tools, skills; sessions collapsed at the bottom", async () => {
+  it("the selectors sit under the heading: an agent dropdown and a repo multiselect whose summary says All, the name, or N repos; the subtitle names the selection", async () => {
     const mock = await createMock({ now: NOW });
     const api = inProcess(mock);
-    const d = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
-    if (d.screen !== "sessions") throw new Error("expected sessions");
-    const out = renderScreen(d, NOW).value;
-    // The same numbers agent_insights serves for the window.
-    const ins = await api.call("agentInsights", { body: { group_by: "tool", from: new Date(NOW.getTime() - 7 * 86_400_000).toISOString(), to: NOW.toISOString(), row_insights: true } });
-    expect(attr(out, "data-cache")).toEqual(["overall", ...ins.rows.map((r) => r.key).toSorted()]);
-    expect(attr(out, "data-hit-rate")[0]).toBe(String(ins.overall.insights.cache.hit_rate ?? ""));
-    for (const r of ins.rows) expect(out).toContain(`data-cache="${r.key}"`);
-    expect(out).toContain('data-split="claude-code:main"');
-    expect(out).toContain('data-tool="claude-code:Bash"');
-    expect(out).toContain("No skill use recorded yet.");
-    // Panels first, the sessions table last and collapsed.
-    const order = ['data-panel="cache"', 'data-panel="tokens"', 'data-panel="tools"', 'data-panel="skills"', "data-sessions-list"].map((m) => out.indexOf(m));
-    expect(order.every((i) => i >= 0)).toBe(true);
+    const render = async (q: string): Promise<string> => renderScreen(await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}${q}`), NOW), NOW).value;
+    const all = await render("");
+    expect(all).toContain('<p class="muted" data-subtitle>Agent activity in the last 7 days.</p>');
+    expect(all).toContain("<summary>Repos: All</summary>");
+    expect(all).toContain('<input type="checkbox" data-repo-all checked> All');
+    const filters = all.slice(all.indexOf("data-filters"), all.indexOf("</details>"));
+    expect(attr(filters, "value")).toEqual(["", "claude-code", "codex", "fixture", "scaffold"]);
+    expect(all).toContain('<option value="" selected>All agents</option>');
+    const order = ["data-screen-title", "data-subtitle", "data-filters", 'data-panel="cache"'].map((m) => all.indexOf(m));
     expect(order).toEqual(order.toSorted((x, y) => x - y));
-    expect(out).toMatch(/<details class="panel sessions-list" data-sessions-list data-keep-open="sessions"><summary>Show sessions \(2\)<\/summary>/);
+    const one = await render("?tool=claude-code&repo=fixture");
+    expect(one).toContain('<p class="muted" data-subtitle>Agent activity in the last 7 days · Claude Code · fixture.</p>');
+    expect(one).toContain("<summary>Repos: fixture</summary>");
+    expect(one).toContain('<input type="checkbox" data-repo-all > All');
+    expect(one).toContain('<input type="checkbox" name="repo" value="fixture" checked>');
+    expect(one).toContain('<input type="checkbox" name="repo" value="scaffold" >');
+    expect(one).toContain('<option value="claude-code" selected>Claude Code</option>');
+    const two = await render("?tool=codex&repo=fixture&repo=scaffold");
+    expect(two).toContain('<p class="muted" data-subtitle>Agent activity in the last 7 days · Codex · 2 repos.</p>');
+    expect(two).toContain("<summary>Repos: 2 repos</summary>");
+    expect(two).toMatch(/<details class="dropdown" data-repo-filter data-keep-open="repos">/);
+  });
+
+  it("Coding Sessions is a dashboard of one set of figures for the selection: agent_insights' overall cache, tokens, tools and skills; sessions collapsed at the bottom", async () => {
+    const mock = await createMock({ now: NOW });
+    const api = inProcess(mock);
+    const from = new Date(NOW.getTime() - 7 * 86_400_000).toISOString();
+    for (const [q, tool] of [["", null], ["?tool=claude-code", "claude-code"], ["?tool=codex", "codex"]] as const) {
+      const d = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}${q}`), NOW);
+      if (d.screen !== "sessions") throw new Error("expected sessions");
+      expect(d.tool).toBe(tool);
+      const out = renderScreen(d, NOW).value;
+      // The same numbers agent_insights serves for the window and agent.
+      const ins = await api.call("agentInsights", { body: { from, to: NOW.toISOString(), ...(tool === null ? {} : { tool }) } });
+      const i = ins.overall.insights;
+      expect(attr(out, "data-cache"), q).toEqual([tool ?? "all"]);
+      expect(attr(out, "data-hit-rate"), q).toEqual([String(i.cache.hit_rate ?? "")]);
+      expect(attr(out, "data-split"), q).toEqual(["main", "subagent", ...i.subagents.tokens_by_type.map((t) => `subagent:${t.type}`), "side"]);
+      expect(attr(out, "data-tool"), q).toEqual(i.tools.map((t) => t.name));
+      expect(out, q).not.toContain('class="segment"');
+      expect(attr(out, "data-session").length, q).toBe(d.items.length);
+      expect(d.items.every((s) => tool === null || s.tool === tool), q).toBe(true);
+      if (tool === "codex") {
+        expect(out).toContain('<p class="muted" data-no-skills>Codex telemetry does not identify skill use.</p>');
+        expect(out).not.toContain('data-table="skill"');
+      } else expect(out).toContain('data-table="skill"');
+      // Panels first, the sessions table last and collapsed.
+      const order = ['data-panel="cache"', 'data-panel="tokens"', 'data-panel="tools"', 'data-panel="skills"', 'data-panel="storage"', "data-sessions-list"].map((m) => out.indexOf(m));
+      expect(order.every((n) => n >= 0)).toBe(true);
+      expect(order).toEqual(order.toSorted((x, y) => x - y));
+      expect(out).toMatch(new RegExp(`<details class="panel sessions-list" data-sessions-list data-keep-open="sessions"><summary>Show sessions \\(${d.items.length}\\)</summary>`));
+    }
+    const all = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
+    if (all.screen !== "sessions") throw new Error("expected sessions");
+    expect(all.items.length).toBe(2);
+    const out = renderScreen(all, NOW).value;
+    expect(out).toContain('data-tool="Bash"');
+    expect(out).toContain('data-tool="exec_command"');
     expect(out).toContain(`href="${UI_PATHS.session("e6a551c0-feac-4778-9ffa-e98f64eec6c2")}"`);
   });
 
-  it("the dashboard shows subagent types, skills and hit rates as agent_insights gives them", async () => {
+  it("the dashboard shows subagent types, skills and the hit rate as agent_insights' overall gives them", async () => {
     const mock = await createMock({ now: NOW });
-    const ins = await inProcess(mock).call("agentInsights", { body: { group_by: "tool", row_insights: true } });
-    const claudeRow = ins.rows.find((r) => r.key === "claude-code");
-    if (claudeRow?.insights === undefined) throw new Error("expected claude-code row insights");
+    const ins = await inProcess(mock).call("agentInsights", { body: { tool: "claude-code" } });
     const skill = { name: "pdf", calls: 4, failures: 1, rejections: 0, failure_rate: 0.25, total_ms: 9000, p50_ms: 2000, p90_ms: 3000, mean_input_bytes: 120, mean_result_bytes: 4000 };
+    const i = ins.overall.insights;
     const ci = {
-      ...claudeRow.insights,
-      cache: { ...claudeRow.insights.cache, hit_rate: 0.8123, read_tokens: 8123, write_tokens: 77 },
-      subagents: { ...claudeRow.insights.subagents, tokens_by_type: [{ type: "Explore", requests: 2, input_tokens: 11, output_tokens: 22, cache_read_tokens: 33, cache_write_tokens: 44, cost_usd: 0.5 }] },
+      ...i,
+      cache: { ...i.cache, hit_rate: 0.8123, read_tokens: 8123, write_tokens: 77 },
+      subagents: { ...i.subagents, tokens_by_type: [{ type: "Explore", requests: 2, input_tokens: 11, output_tokens: 22, cache_read_tokens: 33, cache_write_tokens: 44, cost_usd: 0.5 }] },
       skills: [skill],
     };
-    const out = renderDashboard({ ...ins, rows: [{ ...claudeRow, insights: ci }] }).value;
-    expect(out).toContain('data-hit-rate="0.8123">81.2%</div><div class="muted">read 8,123 · write 77</div>');
-    expect(out).toContain('<tr class="sub" data-split="claude-code:subagent:Explore"><td>Explore</td><td class="num">11</td><td class="num">22</td><td class="num">33</td><td class="num">44</td><td class="num">$0.50</td></tr>');
-    expect(out).toContain('data-skill="claude-code:pdf"><td>pdf</td><td class="num">4</td><td class="num">75.0%</td><td class="num">25.0%</td>');
+    const out = renderDashboard({ ...ins, overall: { ...ins.overall, insights: ci } }, "claude-code").value;
+    expect(out).toContain('<div class="stat" data-cache="claude-code"><div class="stat-label">Claude Code</div><div class="stat-value" data-hit-rate="0.8123">81.2%</div><div class="muted">read 8,123 · write 77</div></div>');
+    expect(out).toContain('<tr class="sub" data-split="subagent:Explore"><td>Explore</td><td class="num">11</td><td class="num">22</td><td class="num">33</td><td class="num">44</td><td class="num">$0.50</td></tr>');
+    expect(out).toContain('data-skill="pdf"><td>pdf</td><td class="num">4</td><td class="num">75.0%</td><td class="num">25.0%</td>');
     expect(out).not.toContain("No skill use recorded yet.");
-    expect(out).not.toContain('data-cache="codex"');
+    expect(out).not.toContain("Codex reports no subagent split.");
+    const allOut = renderDashboard(ins, null).value;
+    expect(allOut).toContain('data-cache="all"><div class="stat-label">All agents</div>');
+    expect(allOut).toContain("A tool name both agents report (an MCP tool, say) is one row.");
   });
 
-  it("Coding Sessions shows agent storage per tool and signal from the storage accounting, and the purge form", async () => {
+  it("Coding Sessions shows one top-line agent storage figure, unfiltered, with its as-of time, and the purge form", async () => {
     const mock = await createMock({ now: NOW });
     const api = inProcess(mock);
-    const d = await loadScreen(api, parseUiPath(UI_PATHS.sessions), NOW);
-    if (d.screen !== "sessions") throw new Error("expected sessions");
     const st = await api.call("storage");
-    const out = renderScreen(d, NOW).value;
-    expect(attr(out, "data-storage-tool")).toEqual(st.agent.by_tool.map((t) => t.tool));
-    for (const t of st.agent.by_tool) {
-      expect(out).toContain(`data-figure="agent:${t.tool}" data-bytes="${t.bytes}"`);
-      for (const x of t.by_signal) expect(out).toContain(`data-figure="agent:${t.tool}:${x.signal}" data-bytes="${x.bytes}"`);
+    for (const q of ["", "?tool=codex&repo=fixture"]) {
+      const d = await loadScreen(api, parseUiPath(`${UI_PATHS.sessions}${q}`), NOW);
+      if (d.screen !== "sessions") throw new Error("expected sessions");
+      const out = renderScreen(d, NOW).value;
+      const panel = out.slice(out.indexOf('data-panel="storage"'), out.indexOf("data-sessions-list"));
+      expect(attr(panel, "data-bytes"), q).toEqual([String(st.agent.bytes)]);
+      expect(panel).toContain(`data-figure="agent" data-bytes="${st.agent.bytes}"`);
+      expect(panel).toContain(st.taken_at === null ? "Not accounted yet." : "As of ");
+      expect(panel).not.toContain("data-storage-tool");
+      expect(panel).not.toContain("<table");
+      expect(panel).toContain("data-purge-form");
+      expect(panel).not.toContain("data-purge-preview");
     }
-    expect(out).toContain(`data-figure="agent" data-bytes="${st.agent.bytes}"`);
-    expect(out).toContain(`<td>${st.agent.oldest_day ?? "–"}</td>`);
-    expect(out).toContain("data-purge-form");
-    expect(out).not.toContain("data-purge-preview");
-    expect(out.indexOf('data-panel="storage"')).toBeLessThan(out.indexOf("data-sessions-list"));
   });
 
   it("the purge preview lists areas and asks for an explicit confirm; nothing to delete offers no delete button; a bad day count shows an error", async () => {

@@ -57,7 +57,7 @@ async function checkUi(s: Station, st: E2eState): Promise<void> {
   const screens: [string, string][] = [
     [UI_PATHS.overview, `[data-worktree="${st.a.id}"]`],
     [UI_PATHS.worktree(st.a.id), '[data-service="api"] [data-port]'],
-    [UI_PATHS.sessions, '[data-panel="cache"] [data-cache="overall"]'],
+    [UI_PATHS.sessions, '[data-panel="cache"] [data-cache="all"]'],
     [UI_PATHS.session(SESSION), '[data-entry="api_request"]'],
     [UI_PATHS.appLogs, `[data-trace="${trace}"]`],
     [UI_PATHS.trace(trace), "[data-span]"],

@@ -11,6 +11,14 @@
       "service": "api",
       "status": "error",
       "limit": 20
+    },
+    {
+      "kind": "agent",
+      "repo": [
+        "fixture",
+        "scaffold"
+      ],
+      "tool": "codex"
     }
   ],
   "telemetry_get": [
@@ -51,6 +59,17 @@
       "group_by": "worktree",
       "from": "2026-12-01T00:00:00Z",
       "to": "2026-12-18T00:00:00Z"
+    },
+    {
+      "group_by": "repo",
+      "repo": "fixture"
+    },
+    {
+      "group_by": "repo",
+      "repo": [
+        "fixture",
+        "scaffold"
+      ]
     }
   ],
   "agent_insights": [
@@ -65,6 +84,14 @@
       "tool": "claude-code",
       "worktree": "fixture-main-e205",
       "limit": 7
+    },
+    {
+      "tool": "codex",
+      "repo": [
+        "fixture",
+        "scaffold"
+      ],
+      "from": "2026-12-14T00:00:00Z"
     }
   ]
 }

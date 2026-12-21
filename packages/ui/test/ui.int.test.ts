@@ -65,7 +65,7 @@ describe("M6 in Chrome", () => {
     const screens: [string, string][] = [
       [UI_PATHS.overview, `[data-worktree="${FLAGGED}"]`],
       [UI_PATHS.worktree("fixture-main-e205"), '[data-service="api"] [data-port="41000"]'],
-      [UI_PATHS.sessions, `[data-panel="cache"] [data-cache="overall"]`],
+      [UI_PATHS.sessions, `[data-panel="cache"] [data-cache="all"]`],
       [UI_PATHS.session(SESSION), '[data-entry="api_request"]'],
       [UI_PATHS.appLogs, `[data-trace="${TRACE}"]`],
       [UI_PATHS.trace(TRACE), "[data-span]"],
@@ -187,12 +187,60 @@ describe("M6 in Chrome", () => {
     await page.close();
   });
 
-  it("Coding Sessions: agent storage equals direct sums; the purge previews, deletes only on confirm, and the figures follow", async () => {
+  it("Coding Sessions filters: the agent dropdown and the repo multiselect change the URL and the whole screen in place; All clears; Back restores", async () => {
     const { page, errors } = await openPage(UI_PATHS.sessions);
+    await page.waitForSelector('[data-cache="all"]');
+    const url = (): string => {
+      const u = new URL(page.url());
+      return u.pathname + u.search;
+    };
+    expect(await page.locator('[data-panel="storage"] [data-bytes]').count()).toBe(1);
+    await page.selectOption("[data-tool-select]", "codex");
+    await page.waitForSelector('[data-cache="codex"]');
+    expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex`);
+    expect(await page.textContent("[data-subtitle]")).toBe("Agent activity in the last 7 days · Codex.");
+    expect(await page.locator("[data-no-skills]").count()).toBe(1);
+    expect(await page.locator('[data-tool="Bash"]').count()).toBe(0);
+    expect(await page.locator("[data-session]").evaluateAll((rows) => rows.map((r) => r.querySelector("td:nth-child(2)")?.textContent))).toEqual(["codex"]);
+
+    // The repo multiselect stays open while ticking; the summary counts the selection.
+    await page.click("[data-repo-filter] > summary");
+    await page.check('[data-repo-filter] input[value="fixture"]');
+    await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: fixture");
+    expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex&repo=fixture`);
+    expect(await page.locator("[data-session]").count()).toBe(0);
+    expect(await page.locator("[data-repo-filter][open]").count()).toBe(1);
+    await page.check('[data-repo-filter] input[value="scaffold"]');
+    await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: 2 repos");
+    expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex&repo=fixture&repo=scaffold`);
+    expect(await page.textContent("[data-subtitle]")).toBe("Agent activity in the last 7 days · Codex · 2 repos.");
+    expect(await page.locator("[data-session]").count()).toBe(1);
+    await page.check("[data-repo-filter] input[data-repo-all]");
+    await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: All");
+    expect(url()).toBe(`${UI_PATHS.sessions}?tool=codex`);
+    // A click elsewhere closes the dropdown.
+    await page.click("h1");
+    expect(await page.locator("[data-repo-filter][open]").count()).toBe(0);
+    await page.goBack();
+    await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: 2 repos");
+    expect(await page.$eval("[data-tool-select]", (el) => (el instanceof HTMLSelectElement ? el.value : null))).toBe("codex");
+    // The session table's repo link opens that one repo, all agents.
+    await page.selectOption("[data-tool-select]", "");
+    await page.waitForSelector('[data-cache="all"]');
+    await page.click("[data-sessions-list] > summary");
+    await page.click('[data-session] a[href="/sessions?repo=fixture"]');
+    await page.waitForFunction(() => document.querySelector("[data-repo-filter] > summary")?.textContent === "Repos: fixture");
+    expect(url()).toBe(`${UI_PATHS.sessions}?repo=fixture`);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  it("Coding Sessions: the one agent storage figure equals the direct sum; the purge previews, deletes only on confirm, the figure follows, and the refresh keeps the filters and open disclosures", async () => {
+    const { page, errors } = await openPage(`${UI_PATHS.sessions}?tool=claude-code&repo=fixture`);
     await page.waitForSelector('[data-panel="storage"]');
     const figure = async (name: string): Promise<number> => Number(await page.getAttribute(`[data-panel="storage"] [data-figure="${name}"]`, "data-bytes"));
     expect(await figure("agent")).toBe(await sum("agent/"));
-    for (const sig of ["logs", "traces", "metrics"]) expect(await figure(`agent:codex:${sig}`)).toBe(await sum(`agent/codex/${sig}/`));
+    await page.click("[data-sessions-list] > summary");
     const before = (await server.mock.store.list("agent/")).length;
 
     // A bad value is refused in the page (the input's min=1 blocks the submit); nothing is sent.
@@ -215,6 +263,11 @@ describe("M6 in Chrome", () => {
     await page.waitForSelector("[data-purge-form]");
     expect(await page.locator("[data-purge-preview]").count()).toBe(0);
     expect(await figure("agent")).toBe(await sum("agent/"));
+    // The refresh after the purge kept the selection and what was open.
+    expect(new URL(page.url()).search).toBe("?tool=claude-code&repo=fixture");
+    expect(await page.$eval("[data-tool-select]", (el) => (el instanceof HTMLSelectElement ? el.value : null))).toBe("claude-code");
+    expect(await page.isChecked('[data-repo-filter] input[value="fixture"]')).toBe(true);
+    expect(await page.locator("[data-sessions-list][open]").count()).toBe(1);
     expect(errors).toEqual([]);
     await page.close();
   });

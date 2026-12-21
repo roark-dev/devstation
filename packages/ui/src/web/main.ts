@@ -3,10 +3,10 @@
  * contract routes, and live updates from /api/events (health, notifications, refreshes).
  * The overview is also polled (POLL_MS, 15 s) so a missed event still shows within a minute.
  */
-import { EVENTS_PATH, SETTING_PATHS, TOKEN_META, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
+import { AgentToolSchema, EVENTS_PATH, SETTING_PATHS, TOKEN_META, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
 import { createApiClient } from "../api.ts";
 import { applyHealth, parseServerEvent } from "../events.ts";
-import { canonicalPath, parseUiPath, type UiRoute } from "../routes.ts";
+import { canonicalPath, parseUiPath, sessionsPath, type UiRoute } from "../routes.ts";
 import {
   EMPTY_DRAFT,
   draftSet,
@@ -73,14 +73,18 @@ function scrollToHash(): void {
   if (location.hash.length > 1) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
 }
 
-async function load(quiet: boolean): Promise<void> {
+/**
+ * `quiet`: a background refresh (keeps the page on failure, no scrolling). `inPlace`: repaint over
+ * the current page instead of a loading placeholder, keeping open disclosures (filter changes).
+ */
+async function load(quiet: boolean, inPlace = quiet): Promise<void> {
   const seq = ++loadSeq;
-  if (!quiet) mainEl.innerHTML = '<p class="muted">Loading…</p>';
+  if (!inPlace) mainEl.innerHTML = '<p class="muted">Loading…</p>';
   try {
     const loaded = await loadScreen(api, route, new Date());
     if (seq !== loadSeq) return;
-    // A background refresh keeps the purge form and a preview awaiting confirmation.
-    const d = quiet && loaded.screen === "sessions" && data?.screen === "sessions" ? { ...loaded, purge: data.purge } : loaded;
+    // A refresh or filter change keeps the purge form and a preview awaiting confirmation.
+    const d = inPlace && loaded.screen === "sessions" && data?.screen === "sessions" ? { ...loaded, purge: data.purge } : loaded;
     data = d;
     if (d.screen === "overview") checks = d.overview.pipeline.checks;
     paintMain();
@@ -93,7 +97,7 @@ async function load(quiet: boolean): Promise<void> {
   }
 }
 
-function onLocation(): void {
+function onLocation(inPlace = false): void {
   const next = parseUiPath(location.pathname + location.search);
   const samePage = data !== null && JSON.stringify(next) === JSON.stringify(route);
   route = next;
@@ -103,13 +107,29 @@ function onLocation(): void {
     return;
   }
   notice = null;
-  void load(false);
+  void load(false, inPlace);
 }
 
-function navigate(href: string): void {
+function navigate(href: string, inPlace = false): void {
   const u = new URL(href, location.href);
   history.pushState(null, "", u.pathname + u.search + u.hash);
-  onLocation();
+  onLocation(inPlace);
+}
+
+// ---------------------------------------------------------------- Coding Sessions filters
+
+/** The URL the agent and repo selectors now describe. Ticking "All" clears the repo selection. */
+function filterPath(changed: Element): string {
+  const tool = AgentToolSchema.safeParse(mainEl.querySelector<HTMLSelectElement>("[data-tool-select]")?.value);
+  const repos = changed.hasAttribute("data-repo-all")
+    ? []
+    : [...mainEl.querySelectorAll<HTMLInputElement>('[data-repo-filter] input[name="repo"]')].filter((b) => b.checked).map((b) => b.value);
+  return sessionsPath(repos.toSorted(), tool.success ? tool.data : null);
+}
+
+/** A click outside an open dropdown closes it. */
+function closeDropdowns(target: Element): void {
+  for (const d of document.querySelectorAll<HTMLDetailsElement>("details.dropdown[open]")) if (!d.contains(target)) d.open = false;
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -339,6 +359,7 @@ async function act(action: string, id: string): Promise<void> {
 document.addEventListener("click", (ev) => {
   const t = ev.target;
   if (!(t instanceof Element)) return;
+  closeDropdowns(t);
   const dismiss = t.closest<HTMLElement>("[data-dismiss]");
   if (dismiss !== null) {
     toasts = toasts.filter((n) => n.id !== dismiss.dataset.dismiss);
@@ -380,7 +401,15 @@ document.addEventListener("input", (ev) => {
   if (ev.target instanceof HTMLInputElement) ev.target.closest(".setting")?.classList.add("edited");
 });
 
-window.addEventListener("popstate", onLocation);
+document.addEventListener("change", (ev) => {
+  const t = ev.target;
+  if (!(t instanceof Element) || t.closest("[data-filters]") === null) return;
+  navigate(filterPath(t), true);
+});
+
+window.addEventListener("popstate", () => {
+  onLocation();
+});
 setInterval(() => void poll(), POLL_MS);
 paintChrome();
 connect();

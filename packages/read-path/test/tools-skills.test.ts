@@ -28,8 +28,8 @@ function toolResult(at: number, tool: string, o: { ms: number; ok?: boolean; inB
   });
 }
 
-function codexToolResult(at: number, tool: string, ms: number, mcpServer = ""): SynthLog {
-  return { at, attrs: { "conversation.id": X, "event.name": "codex.tool_result", tool_name: tool, call_id: `call_${at}`, success: "true", duration_ms: ms, mcp_server: mcpServer } };
+function codexToolResult(at: number, tool: string, ms: number, mcpServer = "", ok = true): SynthLog {
+  return { at, attrs: { "conversation.id": X, "event.name": "codex.tool_result", tool_name: tool, call_id: `call_${at}`, success: String(ok), duration_ms: ms, mcp_server: mcpServer } };
 }
 
 async function readPath(objs: readonly Obj[], cap?: number) {
@@ -99,6 +99,55 @@ describe("tools and skills", () => {
     expect(x?.skills).toEqual([]);
     // Without row_insights rows carry none.
     expect((await rp.insights({ group_by: "tool", from: new Date(T0 - 1000).toISOString() })).rows.every((r) => r.insights === undefined)).toBe(true);
+  });
+
+  it("overall insights across both agents: a tool name both report is one row (calls and time add, sizes from the calls that report them); skills are Claude's", async () => {
+    const rp = await readPath(objs);
+    const ins = await rp.insights({ from: new Date(T0 - 1000).toISOString() });
+    const all = ins.overall.insights;
+    // Claude's mcp_tool {docs, search} (700 ms) and Codex's `search` on server docs (900 ms) are the same MCP tool.
+    expect(all.tools.filter((t) => t.name === "mcp__docs__search")).toEqual([expect.objectContaining({ calls: 2, failures: 0, total_ms: 1600, mean_input_bytes: null })]);
+    expect(all.tools.map((t) => t.name).toSorted()).toEqual(["Bash", "Read", "Skill", "exec_command", "mcp__docs__search", "mcp_tool"]);
+    expect(all.tools.find((t) => t.name === "Bash")).toMatchObject({ calls: 2, mean_input_bytes: 200, mean_result_bytes: 2000 });
+    expect(all.skills.map((s) => s.name)).toEqual(["pdf", "(unknown)", "xlsx"]);
+    const codexOnly = (await rp.insights({ tool: "codex", from: new Date(T0 - 1000).toISOString() })).overall.insights;
+    expect(codexOnly.skills).toEqual([]);
+    expect(codexOnly.tools.map((t) => t.name)).toEqual(["mcp__docs__search", "exec_command"]);
+  });
+
+  it("property: filtering by tool gives that tool's row insights as overall; across both tools each tool name's calls, failures, rejections and time are the sums over the tools", async () => {
+    const callArb = fc.record({
+      byCodex: fc.boolean(),
+      tool: fc.constantFrom("Bash", "Read", "search", "exec_command"),
+      ms: fc.integer({ min: 0, max: 100_000 }),
+      ok: fc.boolean(),
+    });
+    await fc.assert(
+      fc.property(fc.array(callArb, { minLength: 1, maxLength: 40 }), async (calls) => {
+        const recs = (fromCodex: boolean): SynthLog[] =>
+          calls.flatMap((c, i) => (c.byCodex !== fromCodex ? [] : [fromCodex ? codexToolResult(T0 + i, c.tool, c.ms, "", c.ok) : toolResult(T0 + i, c.tool, { ms: c.ms, ok: c.ok, inBytes: i })]));
+        const rp = await readPath([logsObject("claude-code", [claudeRequest(S, T0), ...recs(false)], T0 + 60_000, "logs_a"), logsObject("codex", recs(true), T0 + 60_000, "logs_b")]);
+        const from = new Date(T0 - 1000).toISOString();
+        const byTool = await rp.insights({ group_by: "tool", from, row_insights: true });
+        for (const tool of ["claude-code", "codex"] as const) {
+          const row = byTool.rows.find((r) => r.key === tool);
+          const only = await rp.insights({ tool, from });
+          if (row?.insights === undefined) expect(only.overall.sessions).toBe(0);
+          else expect(only.overall.insights).toEqual(row.insights);
+        }
+        const all = await rp.insights({ from });
+        const sums = new Map<string, [number, number, number, number]>();
+        for (const r of byTool.rows) {
+          for (const t of r.insights?.tools ?? []) {
+            const p = sums.get(t.name) ?? [0, 0, 0, 0];
+            sums.set(t.name, [p[0] + t.calls, p[1] + t.failures, p[2] + t.rejections, p[3] + t.total_ms]);
+          }
+        }
+        expect(new Map(all.overall.insights.tools.map((t) => [t.name, [t.calls, t.failures, t.rejections, t.total_ms]]))).toEqual(sums);
+        expect(all.overall.insights.tools.reduce((n, t) => n + t.calls, 0)).toBe(calls.length);
+      }),
+      { numRuns: 25 },
+    );
   });
 
   it("property: tool rows count every tool result once, skill rows every Skill call; telemetry_get and agent_insights with row insights stay under the smallest cap", async () => {

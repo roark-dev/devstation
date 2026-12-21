@@ -9,6 +9,7 @@ import {
   EnvFileSchema,
   ManifestSchema,
   MCP_TOOLS,
+  repoMatches,
   OverviewSchema,
   RegistrySchema,
   SEGMENT_PATTERN,
@@ -287,6 +288,32 @@ describe("index, API and MCP examples", () => {
     for (const [tool, list] of Object.entries(inputs) as [keyof typeof MCP_TOOLS, unknown[]][]) {
       for (const i of list) expect(MCP_TOOLS[tool].input.safeParse(i).success, `${tool} ${JSON.stringify(i)}`).toBe(true);
     }
+  });
+
+  it("`repo` on telemetry_list, token_spend and agent_insights is one name or a non-empty list of names", () => {
+    const inputs = [
+      [MCP_TOOLS.telemetry_list.input, { kind: "agent" }],
+      [MCP_TOOLS.token_spend.input, {}],
+      [MCP_TOOLS.agent_insights.input, {}],
+    ] as const;
+    for (const [schema, base] of inputs) {
+      expect(schema.safeParse({ ...base, repo: "alpha" }).data?.repo).toBe("alpha");
+      expect(schema.safeParse({ ...base, repo: ["alpha", "beta"] }).data?.repo).toEqual(["alpha", "beta"]);
+      expect(schema.safeParse({ ...base, repo: [] }).success).toBe(false);
+      expect(schema.safeParse({ ...base, repo: 3 }).success).toBe(false);
+    }
+    expect(MCP_TOOLS.telemetry_list.input.safeParse({ kind: "app", repo: ["alpha"] }).success).toBe(false);
+  });
+
+  it("repoMatches: no filter matches any repo; a name or list matches exactly its members; a null repo never matches a filter", async () => {
+    const name = fc.constantFrom("alpha", "beta", "gamma");
+    await fc.assert(
+      fc.property(fc.option(name, { nil: null }), fc.oneof(name, fc.array(name, { minLength: 1, maxLength: 3 })), (repo, filter) => {
+        expect(repoMatches(undefined, repo)).toBe(true);
+        const names: readonly string[] = typeof filter === "string" ? [filter] : filter;
+        expect(repoMatches(filter, repo)).toBe(repo !== null && names.includes(repo));
+      }),
+    );
   });
 
   it("telemetry_search needs a query or attributes", () => {

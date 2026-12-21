@@ -172,6 +172,39 @@ describe("session location (properties)", () => {
       { numRuns: 30 },
     );
   });
+
+  it("a set of repos filters to the union of each repo's results: list, insights and spend, whose totals add up", async () => {
+    const repoSetArb = fc.subarray(["alpha", "beta", "gamma"], { minLength: 1 });
+    await fc.assert(
+      fc.property(callsArb, taggedArb, tableArb, repoSetArb, fc.integer({ min: 0, max: 20 * 60 }), fc.integer({ min: 1, max: 30 * 60 }), async (calls, tagged, table, repos, fromMin, lenMin) => {
+        const clock = new FixedClock(T0 + 30 * HOUR);
+        const store = memStore(clock);
+        await putAll(store, objectsOf(calls, tagged));
+        const rp = createReadPathModule(makeDeps(store, clock), { indexer: { settleMs: 0 }, locator: tableLocator(table) });
+        await rp.indexOnce();
+        const w = { from: new Date(T0 + fromMin * MIN).toISOString(), to: new Date(T0 + (fromMin + lenMin) * MIN).toISOString() };
+        const ids = (out: Awaited<ReturnType<typeof rp.list>>): string[] => out.items.map((i) => ("tool" in i ? `${i.tool}/${i.session_id}` : "")).toSorted();
+        const each = await Promise.all(
+          repos.map(async (repo) => ({
+            list: ids(await rp.list({ kind: "agent", repo, ...w, limit: 200 })),
+            spend: (await rp.spend({ group_by: "tool", repo, ...w })).totals,
+            insights: await rp.insights({ group_by: "tool", repo, ...w }),
+          })),
+        );
+        expect(ids(await rp.list({ kind: "agent", repo: repos, ...w, limit: 200 }))).toEqual(each.flatMap((e) => e.list).toSorted());
+        const spend = await rp.spend({ group_by: "repo", repo: repos, ...w });
+        expect(spend.totals).toEqual(each.reduce<TokenTotals>((t, e) => addTotals(t, e.spend), zeroTotals()));
+        expect(spend.rows.map((r) => r.key).every((k) => repos.includes(k))).toBe(true);
+        const ins = await rp.insights({ group_by: "tool", repo: repos, ...w });
+        expect(ins.overall.sessions).toBe(each.reduce((n, e) => n + e.insights.overall.sessions, 0));
+        expect(ins.overall.totals).toEqual(each.reduce<TokenTotals>((t, e) => addTotals(t, e.insights.overall.totals), zeroTotals()));
+        // A one-element list is the same filter as the plain name.
+        const [first] = repos;
+        if (first !== undefined) expect(await rp.spend({ group_by: "tool", repo: [first], ...w })).toEqual(await rp.spend({ group_by: "tool", repo: first, ...w }));
+      }),
+      { numRuns: 30 },
+    );
+  });
 });
 
 describe("session location (examples)", () => {

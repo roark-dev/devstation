@@ -30,6 +30,7 @@ import {
   SessionSummarySchema,
   SessionViewSchema,
   SpendRollupSchema,
+  repoMatches,
   UI_PATHS,
   defaultConfig,
   matchPath,
@@ -37,6 +38,7 @@ import {
   spendRollupKey,
   type AgentPurgePreview,
   type AuditEntry,
+  type Insights,
   type Notification,
   type Overview,
   type ReapDecision,
@@ -53,6 +55,7 @@ import {
   type StoragePanel,
   type TimelineEntry,
   type TokenTotals,
+  type ToolRow,
   type WorktreeEntry,
   type WorktreeRow,
 } from "@devstation/contracts";
@@ -94,6 +97,7 @@ function readExample(name: string): unknown {
 
 const FEAT_X = "fixture-feat-x-1a2b";
 const FEAT_Y = "fixture-feat-y-77aa";
+const CODEX_REPO = "scaffold";
 
 /** Live facts the daemon would gather per worktree (port probes, canonical lines, gh). */
 interface Facts {
@@ -138,6 +142,81 @@ function sumTotals(rows: readonly TokenTotals[]): TokenTotals {
 function totalsOf(r: TokenTotals): TokenTotals {
   const { requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, tool_tokens, cost_usd } = r;
   return { requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, tool_tokens, cost_usd };
+}
+
+type Split = Insights["cost_split"]["main"];
+
+function splitOf(t: TokenTotals): Split {
+  const { requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd } = t;
+  return { requests, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd };
+}
+
+function addSplits(a: Split, b: Split): Split {
+  return splitOf(sumTotals([{ ...a, reasoning_tokens: 0, tool_tokens: 0 }, { ...b, reasoning_tokens: 0, tool_tokens: 0 }]));
+}
+
+function hitRate(t: TokenTotals): number | null {
+  const all = t.input_tokens + t.cache_read_tokens + t.cache_write_tokens;
+  return all === 0 ? null : t.cache_read_tokens / all;
+}
+
+const ZERO_SPLIT: Split = splitOf(sumTotals([]));
+const NO_LATENCY = { count: 0, p50: null, p90: null, p99: null, mean: null, max: null };
+
+/** agent_insights' `overall.insights` for a filter that picks no session. */
+const NO_INSIGHTS: Insights = {
+  cost_split: { main: ZERO_SPLIT, subagent: ZERO_SPLIT, side: ZERO_SPLIT },
+  top_sources: [],
+  subagents: { completed: 0, by_type: [], tokens_by_type: [] },
+  cache: { hit_rate: null, read_tokens: 0, write_tokens: 0, write_5m_tokens: 0, write_1h_tokens: 0, outcomes: {}, miss_causes: {} },
+  latency: { ttft_ms: NO_LATENCY, api_ms: NO_LATENCY, turn_ttft_ms: NO_LATENCY, time_ms: { api: 0, tool: 0, blocked_on_user: 0, interaction: 0, receive_wait: 0 }, slowest_tools: [] },
+  quality: {
+    error_count: 0,
+    errors: { api_error: 0, api_retries_exhausted: 0, internal_error: 0, tool_failure: 0, tool_rejected: 0 },
+    tool_calls: 0,
+    tool_failure_rate: null,
+    retries_exhausted_attempts: 0,
+    retries_exhausted_ms: 0,
+    max_tokens_stops: 0,
+    compactions: { count: 0, auto: 0, manual: 0, pre_tokens: 0, post_tokens: 0, duration_ms: 0 },
+    tools: [],
+  },
+  tools: [],
+  skills: [],
+};
+
+/** Tool or skill rows merged by name: calls, failures, rejections and time add. */
+function mergeRows(rows: readonly ToolRow[]): ToolRow[] {
+  const by = new Map<string, ToolRow>();
+  for (const r of rows) {
+    const p = by.get(r.name);
+    by.set(r.name, p === undefined ? r : { ...p, calls: p.calls + r.calls, failures: p.failures + r.failures, rejections: p.rejections + r.rejections, total_ms: p.total_ms + r.total_ms, failure_rate: (p.failures + r.failures) / Math.max(1, p.calls + r.calls) });
+  }
+  return [...by.values()].toSorted((x, y) => y.total_ms - x.total_ms);
+}
+
+/**
+ * The mock's stand-in for agent_insights' overall figures: one session's own insights, or for
+ * several the first one's with cost split and cache figures summed and the tool and skill rows
+ * merged by name (calls, failures, rejections and time add), as the read path does.
+ */
+function combinedInsights(picked: readonly { totals: TokenTotals; view: SessionView }[]): Insights {
+  const [first, ...rest] = picked;
+  if (first === undefined) return NO_INSIGHTS;
+  if (rest.length === 0) return first.view.insights;
+  const all = picked.map((p) => p.view.insights);
+  const totals = sumTotals(picked.map((p) => p.totals));
+  return {
+    ...first.view.insights,
+    cost_split: {
+      main: all.map((i) => i.cost_split.main).reduce(addSplits, ZERO_SPLIT),
+      subagent: all.map((i) => i.cost_split.subagent).reduce(addSplits, ZERO_SPLIT),
+      side: all.map((i) => i.cost_split.side).reduce(addSplits, ZERO_SPLIT),
+    },
+    cache: { ...first.view.insights.cache, hit_rate: hitRate(totals), read_tokens: totals.cache_read_tokens, write_tokens: totals.cache_write_tokens },
+    tools: mergeRows(all.flatMap((i) => i.tools)),
+    skills: mergeRows(all.flatMap((i) => i.skills)),
+  };
 }
 
 function iso(d: Date): string {
@@ -262,7 +341,9 @@ export async function createMock(opts: MockOptions = {}) {
 
   const claudeSummary = SessionSummarySchema.parse(rebaseTimes(readExample("session-summary.json"), shift));
   const exampleView = SessionViewSchema.parse(rebaseTimes(readExample("session-view.json"), shift));
-  const rollup = SpendRollupSchema.parse(rebaseTimes(readExample("spend-rollup.json"), shift));
+  // The Codex session ran in a second repo, so the Coding Sessions repo filter has two to pick from.
+  const exampleRollup = SpendRollupSchema.parse(rebaseTimes(readExample("spend-rollup.json"), shift));
+  const rollup: SpendRollup = { ...exampleRollup, rows: exampleRollup.rows.map((r) => (r.tool === "codex" ? { ...r, repo: CODEX_REPO } : r)) };
   const keysUnder = async (prefix: string): Promise<string[]> => (await store.list(prefix)).map((o) => o.key);
   const claudeKeys = await keysUnder("agent/claude-code/");
   const claude: MockSession = { ...claudeSummary, raw_keys: claudeKeys, view: viewOf(claudeSummary, exampleView, claudeKeys) };
@@ -275,7 +356,7 @@ export async function createMock(opts: MockOptions = {}) {
     session_id: codexRow.session_id,
     service_name: "codex_exec",
     worktree: codexRow.worktree,
-    repo: codexRow.repo,
+    repo: CODEX_REPO,
     branch: "main",
     location_source: "codex-log",
     started_at: at("2026-12-18T04:15:30.000Z"),
@@ -292,7 +373,18 @@ export async function createMock(opts: MockOptions = {}) {
     raw_key_count: codexKeys.length,
     updated_at: at("2026-12-18T04:16:00.000Z"),
   };
-  const codex: MockSession = { ...codexSummary, raw_keys: codexKeys, view: viewOf(codexSummary, exampleView, codexKeys) };
+  // Codex-shaped insights: everything on the main thread, no subagents or skills, a Codex tool.
+  const codexTotals = codexSummary.totals;
+  const codexView: SessionView = {
+    ...viewOf(codexSummary, exampleView, codexKeys),
+    insights: {
+      ...NO_INSIGHTS,
+      cost_split: { main: splitOf(codexTotals), subagent: ZERO_SPLIT, side: ZERO_SPLIT },
+      cache: { ...NO_INSIGHTS.cache, hit_rate: hitRate(codexTotals), read_tokens: codexTotals.cache_read_tokens, write_tokens: codexTotals.cache_write_tokens },
+      tools: [{ name: "exec_command", calls: 1, failures: 0, rejections: 0, failure_rate: 0, total_ms: 400, p50_ms: 400, p90_ms: 400, mean_input_bytes: null, mean_result_bytes: null }],
+    },
+  };
+  const codex: MockSession = { ...codexSummary, raw_keys: codexKeys, view: codexView };
   const sessions: MockSession[] = [claude, codex];
   const rollups: SpendRollup[] = [rollup];
 
@@ -650,7 +742,7 @@ export async function createMock(opts: MockOptions = {}) {
       const q = R.telemetryList.request.parse(b);
       if (q.kind === "agent") {
         const items = sessions
-          .filter((s) => (q.worktree === undefined || s.worktree === q.worktree) && (q.repo === undefined || s.repo === q.repo) && (q.tool === undefined || s.tool === q.tool))
+          .filter((s) => (q.worktree === undefined || s.worktree === q.worktree) && repoMatches(q.repo, s.repo) && (q.tool === undefined || s.tool === q.tool))
           .filter((s) => q.status === undefined || (q.status === "error") === s.error_count > 0)
           .toSorted((a, b2) => b2.started_at.localeCompare(a.started_at))
           .slice(0, q.limit)
@@ -723,7 +815,7 @@ export async function createMock(opts: MockOptions = {}) {
       const rows = rollups
         .filter((r) => r.date >= from.slice(0, 10) && r.date <= to.slice(0, 10))
         .flatMap((r) => r.rows.map((row2) => ({ ...row2, date: r.date })))
-        .filter((r) => (q.tool === undefined || r.tool === q.tool) && (q.worktree === undefined || r.worktree === q.worktree) && (q.repo === undefined || r.repo === q.repo));
+        .filter((r) => (q.tool === undefined || r.tool === q.tool) && (q.worktree === undefined || r.worktree === q.worktree) && repoMatches(q.repo, r.repo));
       const keyOf = (r: (typeof rows)[number]): string =>
         q.group_by === "day" ? r.date
         : q.group_by === "session" ? r.session_id
@@ -749,7 +841,7 @@ export async function createMock(opts: MockOptions = {}) {
       const q = R.agentInsights.request.parse(b);
       const to = q.to ?? iso(now);
       const from = q.from ?? iso(new Date(new Date(to).getTime() - 7 * DAY_MS));
-      const picked = sessions.filter((s) => (q.tool === undefined || s.tool === q.tool) && (q.worktree === undefined || s.worktree === q.worktree) && (q.repo === undefined || s.repo === q.repo) && (q.session === undefined || s.session_id === q.session));
+      const picked = sessions.filter((s) => (q.tool === undefined || s.tool === q.tool) && (q.worktree === undefined || s.worktree === q.worktree) && repoMatches(q.repo, s.repo) && (q.session === undefined || s.session_id === q.session));
       const keyOf = (s: MockSession): string =>
         q.group_by === "session" ? s.session_id
         : q.group_by === "tool" ? s.tool
@@ -779,7 +871,7 @@ export async function createMock(opts: MockOptions = {}) {
         group_by: q.group_by,
         from,
         to,
-        overall: { sessions: picked.length, prompts: picked.reduce((n, s) => n + s.prompt_count, 0), totals, turns: { count: picked.length, cost_p50_usd: null, cost_p90_usd: null, cost_max_usd: null }, insights: exampleView.insights },
+        overall: { sessions: picked.length, prompts: picked.reduce((n, s) => n + s.prompt_count, 0), totals, turns: { count: picked.length, cost_p50_usd: null, cost_p90_usd: null, cost_max_usd: null }, insights: combinedInsights(picked) },
         rows: rows.slice(0, q.limit),
         next_cursor: null,
       });

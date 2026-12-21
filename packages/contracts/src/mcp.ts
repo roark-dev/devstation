@@ -31,6 +31,20 @@ function windowOrdered(i: { from?: string | undefined; to?: string | undefined }
 }
 const WINDOW_ORDER = { message: "`from` is after `to`", path: ["from"] };
 
+/**
+ * Agent session repo filter: one repo name (the main checkout folder name the session started in)
+ * or a non-empty list of names, any of which matches. A session without a repo never matches.
+ */
+export const RepoFilterSchema = z.union([z.string(), z.array(z.string()).min(1)]);
+export type RepoFilter = z.infer<typeof RepoFilterSchema>;
+
+/** True when `repo` passes the filter; no filter passes everything. */
+export function repoMatches(filter: RepoFilter | undefined, repo: string | null): boolean {
+  if (filter === undefined) return true;
+  if (repo === null) return false;
+  return typeof filter === "string" ? filter === repo : filter.includes(repo);
+}
+
 const count = z.number().int().nonnegative();
 const rate = z.number().min(0).max(1).nullable();
 
@@ -43,7 +57,9 @@ export const TelemetryListInputSchema = z
       .string()
       .optional()
       .describe("Worktree id. For agent sessions, the session's worktree: the `devstation.worktree` tag, else the Devstation worktree id or folder name it started in."),
-    repo: z.string().optional().describe("Agent sessions only: the repo (main checkout folder name) the session started in."),
+    repo: RepoFilterSchema.optional().describe(
+      "Agent sessions only: the repo (main checkout folder name) the session started in; a list of repos matches any of them.",
+    ),
     service: z.string().optional().describe("app: service name; agent: the session's `service.name` (e.g. `claude-code`, `codex_exec`)."),
     tool: AgentToolSchema.optional().describe("Agent tool (kind `agent` only; an error for kind `app`)."),
     ...Window,
@@ -421,7 +437,7 @@ export const TokenSpendInputSchema = z
     ...Window,
     tool: AgentToolSchema.optional(),
     worktree: z.string().optional().describe("The session's worktree (see telemetry_list)."),
-    repo: z.string().optional().describe("The session's repo (see telemetry_list)."),
+    repo: RepoFilterSchema.optional().describe("The session's repo, or a list of repos matching any of them (see telemetry_list)."),
   })
   .strict()
   .refine(windowOrdered, WINDOW_ORDER);
@@ -455,7 +471,7 @@ export const AgentInsightsInputSchema = z
     ...Window,
     tool: AgentToolSchema.optional(),
     worktree: z.string().optional(),
-    repo: z.string().optional(),
+    repo: RepoFilterSchema.optional().describe("The session's repo, or a list of repos matching any of them (see telemetry_list)."),
     session: z.string().optional().describe("Restrict to one session id."),
     row_insights: z.boolean().default(false).describe("Add each row's full insights (cache, cost split, tools, skills); rows page to stay under the cap."),
     limit: z.number().int().min(1).max(200).default(50),

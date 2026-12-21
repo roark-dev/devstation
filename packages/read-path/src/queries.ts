@@ -15,6 +15,7 @@ import {
   SessionDetailSchema,
   NotFoundError,
   RESOURCE_ATTRS,
+  repoMatches,
   SessionSummarySchema,
   SpendRollupSchema,
   TelemetryGetInputSchema,
@@ -334,7 +335,7 @@ export class Queries {
     if (input.kind === "agent") {
       const found = (await this.summariesOverlapping(w, input.tool === undefined ? AGENT_TOOLS : [input.tool])).filter(({ summary: s }) => {
         if (input.worktree !== undefined && s.worktree !== input.worktree) return false;
-        if (input.repo !== undefined && s.repo !== input.repo) return false;
+        if (!repoMatches(input.repo, s.repo)) return false;
         if (input.service !== undefined && s.service_name !== input.service) return false;
         if (input.status === "error" && s.error_count === 0) return false;
         if (input.status === "ok" && s.error_count > 0) return false;
@@ -682,7 +683,7 @@ export class Queries {
         (row) =>
           (input.tool === undefined || row.tool === input.tool) &&
           (input.worktree === undefined || row.worktree === input.worktree) &&
-          (input.repo === undefined || row.repo === input.repo),
+          repoMatches(input.repo, row.repo),
       );
     };
     // Whole UTC days inside the window come from the daily rollups.
@@ -758,7 +759,7 @@ export class Queries {
     const located = (await this.summariesOverlapping(w, input.tool === undefined ? AGENT_TOOLS : [input.tool])).filter(
       ({ summary: s }) =>
         (input.worktree === undefined || s.worktree === input.worktree) &&
-        (input.repo === undefined || s.repo === input.repo) &&
+        repoMatches(input.repo, s.repo) &&
         (input.session === undefined || s.session_id === input.session),
     );
     const groups = new Map<string, { agg: SessionAgg; sessions: Set<string> }>();

@@ -3,6 +3,7 @@
  * (bytes, ports, times) so tests can compare the page against the API without parsing text.
  */
 import type {
+  AgentTool,
   ConfigPreview,
   ConfigView,
   Notification,
@@ -16,11 +17,11 @@ import type {
   Warning,
   WorktreeRow,
 } from "@devstation/contracts";
-import { SETTING_FIELDS, SETTING_GROUPS, SETTING_PATHS, UI_PATHS, getPath, type SettingPath } from "@devstation/contracts";
+import { AGENT_TOOLS, SETTING_FIELDS, SETTING_GROUPS, SETTING_PATHS, UI_PATHS, getPath, type SettingPath } from "@devstation/contracts";
 import { formatAge, formatBytes, formatCount, formatDuration, formatTime, formatUsd } from "./format.ts";
 import { html, raw, type Html } from "./html.ts";
-import { NAV, type UiRoute } from "./routes.ts";
-import { renderDashboard } from "./dashboard.ts";
+import { NAV, sessionsPath, type UiRoute } from "./routes.ts";
+import { renderDashboard, TOOL_LABELS } from "./dashboard.ts";
 import { areasTable, renderAgentStorage } from "./storage-view.ts";
 import { WINDOWS, type ScreenData, type SettingsDraft, type SystemInfo } from "./screens.ts";
 
@@ -203,7 +204,7 @@ const LOCATION_SOURCE = { otel: "OTel tags (Devstation shell hook)", "claude-cod
 
 /** The sessions screen filtered to one repo. */
 function repoFilterPath(repo: string): string {
-  return `${UI_PATHS.sessions}?repo=${encodeURIComponent(repo)}`;
+  return sessionsPath([repo], null);
 }
 
 /** A worktree links to its page (a folder name from a session log that is no Devstation worktree shows "not found" there). */
@@ -211,13 +212,39 @@ function worktreeLink(worktree: string): Html {
   return html`<a href="${UI_PATHS.worktree(worktree)}">${worktree}</a>`;
 }
 
-function chip(label: string, href: string, on: boolean): Html {
-  return html`<a href="${href}" class="${on ? "chip on" : "chip"}"${on ? html` aria-current="page"` : null}>${label}</a>`;
+/** "All", the one repo's name, or "N repos". */
+function reposLabel(selected: readonly string[]): string {
+  return selected.length === 0 ? "All" : selected.length === 1 ? (selected[0] ?? "") : `${selected.length} repos`;
 }
 
-/** "All repos" plus one link per repo; the current filter is marked. */
-function repoFilter(repos: readonly string[], current: string | null): Html {
-  return html`<p class="filters" data-repo-filter>Repo: ${chip("All", UI_PATHS.sessions, current === null)}${repos.map((r) => html` ${chip(r, repoFilterPath(r), r === current)}`)}</p>`;
+function checkbox(attrs: Html, checked: boolean, label: string): Html {
+  return html`<label class="option"><input type="checkbox" ${attrs} ${checked ? "checked" : ""}> ${label}</label>`;
+}
+
+/**
+ * The agent dropdown and the repo multiselect (a disclosure holding one checkbox per repo; "All"
+ * clears the selection). The client navigates to the new URL on change.
+ */
+function sessionFilters(repos: readonly string[], selected: readonly string[], tool: AgentTool | null): Html {
+  const options = [...new Set([...repos, ...selected])].toSorted();
+  const opt = (v: AgentTool | null, label: string) => html`<option value="${v ?? ""}" ${tool === v ? "selected" : ""}>${label}</option>`;
+  return html`<div class="filters" data-filters>
+    <label>Agent <select data-tool-select aria-label="Agent">${opt(null, "All agents")}${AGENT_TOOLS.map((t) => opt(t, TOOL_LABELS[t]))}</select></label>
+    <details class="dropdown" data-repo-filter data-keep-open="repos"><summary>Repos: ${reposLabel(selected)}</summary>
+      <div class="menu" role="group" aria-label="Repos">
+        ${checkbox(html`data-repo-all`, selected.length === 0, "All")}
+        ${options.length === 0 ? html`<p class="muted">No repo seen in this window.</p>` : null}
+        ${options.map((r) => checkbox(html`name="repo" value="${r}"`, selected.includes(r), r))}
+      </div>
+    </details>
+  </div>`;
+}
+
+function sessionsSubtitle(selected: readonly string[], tool: AgentTool | null): string {
+  const parts = [`Agent activity in the last ${WINDOWS.sessionsDays} days`];
+  if (tool !== null) parts.push(TOOL_LABELS[tool]);
+  if (selected.length > 0) parts.push(reposLabel(selected));
+  return `${parts.join(" · ")}.`;
 }
 
 function sessionsTable(items: readonly SessionListItem[], now: Date): Html {
@@ -348,9 +375,10 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         <section class="panel"><h2>Agent sessions</h2>${sessionsTable(d.sessions, now)}</section>`;
     }
     case "sessions":
-      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted">Agent activity in the last ${WINDOWS.sessionsDays} days${d.repo === null ? "" : ` in ${d.repo}`}.</p>${repoFilter(d.repos, d.repo)}
+      return html`<h1 data-screen-title>Coding Sessions</h1><p class="muted" data-subtitle>${sessionsSubtitle(d.selected, d.tool)}</p>
+        ${sessionFilters(d.repos, d.selected, d.tool)}
         ${note}
-        ${renderDashboard(d.insights)}
+        ${renderDashboard(d.insights, d.tool)}
         ${renderAgentStorage(d.storage, d.purge)}
         <details class="panel sessions-list" data-sessions-list data-keep-open="sessions"><summary>Show sessions (${d.items.length})</summary>${sessionsTable(d.items, now)}</details>`;
     case "session": {

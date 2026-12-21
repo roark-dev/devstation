@@ -2,12 +2,15 @@
  * Client routes. Paths come from the contract's UI_PATHS; parsing is the inverse, so every
  * stable URL (and `devstation://<path>` deep link) maps to exactly one screen.
  */
-import { LEGACY_UI_PATHS, UI_PATHS, matchPath } from "@devstation/contracts";
+import { AgentToolSchema, LEGACY_UI_PATHS, UI_PATHS, matchPath, type AgentTool } from "@devstation/contracts";
 
 export type UiRoute =
   | { screen: "overview" | "appLogs" | "spend" | "settings" | "review" }
-  /** `repo`: only sessions of that repo (`/sessions?repo=<name>`). */
-  | { screen: "sessions"; repo?: string }
+  /**
+   * Coding Sessions filters. `repos`: only sessions of these repos (`?repo=a&repo=b`; sorted, never
+   * empty: absent means every repo). `tool`: one agent (`?tool=codex`; absent means all agents).
+   */
+  | { screen: "sessions"; repos?: string[]; tool?: AgentTool }
   | { screen: "worktree" | "session" | "trace"; id: string }
   | { screen: "not_found"; path: string };
 
@@ -16,7 +19,7 @@ export function uiPathOf(r: UiRoute): string {
     case "overview":
       return UI_PATHS.overview;
     case "sessions":
-      return r.repo === undefined ? UI_PATHS.sessions : `${UI_PATHS.sessions}?repo=${encodeURIComponent(r.repo)}`;
+      return sessionsPath(r.repos ?? [], r.tool ?? null);
     case "appLogs":
       return UI_PATHS.appLogs;
     case "spend":
@@ -34,6 +37,22 @@ export function uiPathOf(r: UiRoute): string {
     case "not_found":
       return r.path;
   }
+}
+
+/** The Coding Sessions URL for a filter: `?tool=` first, then one `repo=` per repo. */
+export function sessionsPath(repos: readonly string[], tool: AgentTool | null): string {
+  const q = new URLSearchParams();
+  if (tool !== null) q.append("tool", tool);
+  for (const r of repos) q.append("repo", r);
+  const query = q.toString();
+  return query === "" ? UI_PATHS.sessions : `${UI_PATHS.sessions}?${query}`;
+}
+
+function sessionsRoute(query: string): UiRoute {
+  const q = new URLSearchParams(query);
+  const repos = [...new Set(q.getAll("repo").filter((r) => r !== ""))].toSorted();
+  const tool = AgentToolSchema.safeParse(q.get("tool"));
+  return { screen: "sessions", ...(repos.length === 0 ? {} : { repos }), ...(tool.success ? { tool: tool.data } : {}) };
 }
 
 const STATIC: Record<string, UiRoute> = {
@@ -77,10 +96,7 @@ export function parseUiPath(pathAndQuery: string): UiRoute {
   const pathname = q >= 0 ? pathAndQuery.slice(0, q) : pathAndQuery;
   const path = trimSlash(canonicalPath(pathname));
   const s = STATIC[path];
-  if (s?.screen === "sessions") {
-    const repo = q >= 0 ? new URLSearchParams(pathAndQuery.slice(q + 1)).get("repo") : null;
-    return repo === null || repo === "" ? { screen: "sessions" } : { screen: "sessions", repo };
-  }
+  if (s?.screen === "sessions") return sessionsRoute(q >= 0 ? pathAndQuery.slice(q + 1) : "");
   if (s !== undefined) return s;
   for (const { pattern, screen } of WITH_ID) {
     const id = safeMatch(pattern, path)?.id;

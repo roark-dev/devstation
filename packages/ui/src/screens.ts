@@ -6,6 +6,7 @@ import { AgentPurgeInputSchema, FieldErrorsSchema, SETTING_FIELDS, SETTING_PATHS
 import { formatBytes } from "./format.ts";
 import type {
   AgentInsightsOutput,
+  AgentTool,
   ConfigPreview,
   ConfigView,
   Overview,
@@ -32,10 +33,11 @@ export type ScreenData =
   | { screen: "overview"; overview: Overview }
   | { screen: "worktree"; detail: WorktreeDetail; sessions: SessionListItem[]; requests: RequestListItem[] }
   /**
-   * `repo`: the filter in effect; `repos`: every repo seen in the window. `insights`: agent_insights
-   * grouped by tool with row insights, for the dashboard (same window and filter).
+   * Filters in effect: `selected` repos (empty: all) and `tool` (null: all agents). `repos`: every
+   * repo seen in the window, whatever the filters. `items` and `insights` (agent_insights; the
+   * dashboard shows its overall figures) follow the filters; `storage` does not.
    */
-  | { screen: "sessions"; items: SessionListItem[]; repo: string | null; repos: string[]; insights: AgentInsightsOutput; storage: StoragePanel; purge: PurgeState }
+  | { screen: "sessions"; items: SessionListItem[]; selected: string[]; tool: AgentTool | null; repos: string[]; insights: AgentInsightsOutput; storage: StoragePanel; purge: PurgeState }
   | { screen: "session"; id: string; summary: SessionView | null; timeline: TimelineEntry[] }
   | { screen: "appLogs"; items: RequestListItem[] }
   | { screen: "trace"; id: string; canonical: RequestListItem[]; spans: SpanSummary[]; timeline: TimelineEntry[] }
@@ -79,18 +81,20 @@ export async function loadScreen(api: ApiClient, route: UiRoute, now: Date): Pro
     case "sessions": {
       const from = daysBefore(now, WINDOWS.sessionsDays);
       const to = now.toISOString();
-      const repo = route.repo === undefined ? {} : { repo: route.repo };
-      const [all, insights, storage] = await Promise.all([
+      const selected = route.repos ?? [];
+      const tool = route.tool ?? null;
+      const filter = { ...(selected.length === 0 ? {} : { repo: selected }), ...(tool === null ? {} : { tool }) };
+      const filtered = selected.length > 0 || tool !== null;
+      const [all, insights, storage, picked] = await Promise.all([
         api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200 } }),
-        api.call("agentInsights", { body: { group_by: "tool", from, to, row_insights: true, limit: 10, ...repo } }),
+        api.call("agentInsights", { body: { from, to, ...filter } }),
         api.call("storage"),
+        filtered ? api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200, ...filter } }) : null,
       ]);
       const allItems = all.kind === "agent" ? all.items : [];
       const repos = [...new Set(allItems.flatMap((i) => (i.repo === null ? [] : [i.repo])))].toSorted();
-      const base = { screen: "sessions", repos, insights, storage, purge: EMPTY_PURGE } as const;
-      if (route.repo === undefined) return { ...base, items: allItems, repo: null };
-      const out = await api.call("telemetryList", { body: { kind: "agent", from, to, limit: 200, ...repo } });
-      return { ...base, items: out.kind === "agent" ? out.items : [], repo: route.repo };
+      const items = picked === null ? allItems : picked.kind === "agent" ? picked.items : [];
+      return { screen: "sessions", items, selected, tool, repos, insights, storage, purge: EMPTY_PURGE };
     }
     case "session": {
       const [summary, timeline] = await Promise.all([

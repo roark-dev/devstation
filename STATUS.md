@@ -519,6 +519,42 @@ once opened (`data-keep-open`). Session pages and links are unchanged.
   `ui/test/ui.int.test.ts` (Chrome: figures equal direct sums, min=1 blocks submit, preview deletes nothing,
   confirm deletes exactly the previewed count, figures follow). The UI mock now holds 45-day-old Codex objects.
 
+## Coding Sessions filters and top-line storage (2026-12-21, branch `feat/sessions-filters`)
+
+Owner asked: repo selector as a dropdown multiselect; a Claude Code / Codex dropdown at the top instead of
+per-agent segments in every panel; one top-line storage number instead of the per-tool table, unfiltered.
+
+- **Agent dropdown** (`?tool=claude-code|codex`, absent = all agents) under the heading. It filters the whole
+  screen: the dashboard renders agent_insights' `overall.insights` for the selection (one cache hit rate; main /
+  subagents by type / side; tools; skills), no per-tool segments. The screen's call no longer uses `group_by` /
+  `row_insights` (the MCP option stays). With Codex selected the skills panel says Codex telemetry does not
+  identify skill use. Across both agents a tool name both report (e.g. an MCP tool) is one row with calls,
+  failures, rejections and time added; sizes stay means over the calls that report them (Claude's).
+- **Repo multiselect**: `<details class="dropdown">` with one checkbox per repo plus "All" (clears); summary
+  "Repos: All" / the name / "N repos". URL `?repo=a&repo=b` (sorted, deduplicated). Options are every repo seen in
+  the window whatever the filters, plus any selected repo not seen (so it can be unticked). Changes navigate in
+  place (no loading placeholder), so the dropdown stays open while ticking; a click elsewhere closes it. Repo
+  links in the session table and on the session page still open the one-repo filter.
+- **Contract**: `repo` on `telemetry_list`, `token_spend` and `agent_insights` is now `RepoFilterSchema` =
+  `string | string[]` (array non-empty), matching any listed repo; a plain string behaves exactly as before.
+  `repoMatches()` in contracts is the one matcher (read path and UI mock). Schemas regenerated; examples added.
+  HTTP routes reuse the schemas, so they accept lists too. Index format unchanged (no rebuild).
+- **Storage**: one figure, `StoragePanel.agent.bytes`, with "As of …"; it ignores the filters. The purge form,
+  preview (areas table) and confirm are unchanged. `/api/storage` unchanged.
+- Subtitle names the selection ("Agent activity in the last 7 days · Codex · 2 repos."). The collapsed sessions
+  table stays at the bottom and follows both filters. Refreshes keep the filters (they live in the URL), open
+  disclosures and the purge state.
+- UI mock: the Codex session is in a second repo (`scaffold`) and has Codex-shaped insights (`exec_command`, no
+  subagents or skills); the mock's insights honour `tool` and repo lists.
+- Tests: contracts (string / list / empty list per tool; fast-check `repoMatches`); `read-path/test/location.test.ts`
+  (fast-check: a repo set gives the union of each repo's list items, insights sessions and totals, spend totals
+  add up, a one-item list equals the string); `read-path/test/tools-skills.test.ts` (example: Claude's and Codex's
+  `mcp__docs__search` merge into one overall row; fast-check: `tool` filter's overall = that tool's row insights,
+  all-agents tool rows = per-name sums); `ui/test/routes.test.ts` (round trip with repo sets and tool);
+  `ui/test/screens.test.ts` (selectors, subtitle, one set of figures per selection, storage figure unfiltered);
+  `ui/test/ui.int.test.ts` (Chrome: dropdown and checkboxes change URL and screen in place, All clears, Back
+  restores, repo link; purge refresh keeps the filters and the open sessions table).
+
 ## Lead review of Phase 2 (2026-12-18)
 
 Gates run by the lead on `integration` after merging `track/electron` (head `ba8270f`):

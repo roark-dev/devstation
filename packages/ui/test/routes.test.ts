@@ -9,7 +9,10 @@ const id = fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }).filter((
 const route: fc.Arbitrary<UiRoute> = fc.oneof(
   fc.constant<UiRoute>({ screen: "overview" }),
   fc.constant<UiRoute>({ screen: "sessions" }),
-  id.map((v): UiRoute => ({ screen: "sessions", repo: v })),
+  fc
+    .record({ repos: fc.uniqueArray(id, { minLength: 1, maxLength: 4 }), tool: fc.option(fc.constantFrom("claude-code" as const, "codex" as const), { nil: undefined }) })
+    .map(({ repos, tool }): UiRoute => ({ screen: "sessions", repos: repos.toSorted(), ...(tool === undefined ? {} : { tool }) })),
+  fc.constantFrom("claude-code" as const, "codex" as const).map((tool): UiRoute => ({ screen: "sessions", tool })),
   fc.constant<UiRoute>({ screen: "appLogs" }),
   fc.constant<UiRoute>({ screen: "spend" }),
   fc.constant<UiRoute>({ screen: "settings" }),
@@ -39,11 +42,20 @@ describe("UI paths", () => {
 
   it("tolerates a trailing slash and returns not_found for unknown paths", () => {
     expect(parseUiPath("/sessions/")).toEqual({ screen: "sessions" });
-    expect(parseUiPath("/sessions?repo=alpha")).toEqual({ screen: "sessions", repo: "alpha" });
     expect(parseUiPath("/sessions?repo=")).toEqual({ screen: "sessions" });
     expect(parseUiPath("/nope")).toEqual({ screen: "not_found", path: "/nope" });
     expect(parseUiPath("/worktrees/")).toEqual({ screen: "not_found", path: "/worktrees/" });
     expect(parseUiPath("/worktrees/%E0%A4%A")).toEqual({ screen: "not_found", path: "/worktrees/%E0%A4%A" });
+  });
+
+  it("Coding Sessions filters: repeated `repo` (sorted, deduplicated, blanks dropped) and `tool`; an unknown tool means all agents", () => {
+    expect(parseUiPath("/sessions?repo=alpha")).toEqual({ screen: "sessions", repos: ["alpha"] });
+    expect(parseUiPath("/sessions?repo=beta&repo=alpha&repo=beta&repo=")).toEqual({ screen: "sessions", repos: ["alpha", "beta"] });
+    expect(parseUiPath("/sessions?tool=codex&repo=alpha")).toEqual({ screen: "sessions", repos: ["alpha"], tool: "codex" });
+    expect(parseUiPath("/sessions?tool=claude-code")).toEqual({ screen: "sessions", tool: "claude-code" });
+    expect(parseUiPath("/sessions?tool=other")).toEqual({ screen: "sessions" });
+    expect(uiPathOf({ screen: "sessions", repos: ["a b", "c&d"], tool: "codex" })).toBe("/sessions?tool=codex&repo=a+b&repo=c%26d");
+    expect(uiPathOf({ screen: "sessions", repos: [] })).toBe("/sessions");
   });
 
   it("has seven nav slots, Review last", () => {
