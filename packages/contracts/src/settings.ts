@@ -284,12 +284,14 @@ export function restartPending(running: DevstationConfig, saved: DevstationConfi
 const SECRET_KEY = /secret|password|access_key/i;
 export const REDACTED = "••••";
 
+/** Any JSON-like value with every credential (by key name) replaced by `REDACTED`. */
+export function redactSecrets(value: unknown, key = ""): unknown {
+  if (Array.isArray(value)) return value.map((x) => redactSecrets(x));
+  if (isObj(value)) return Object.fromEntries(Object.entries(value).map(([k, x]) => [k, redactSecrets(x, k)]));
+  return SECRET_KEY.test(key) && typeof value === "string" ? REDACTED : value;
+}
+
 /** The config with every credential replaced by `REDACTED`, for the API and the UI. */
 export function redactConfig(config: DevstationConfig): DevstationConfig {
-  const walk = (v: unknown, key: string): unknown => {
-    if (Array.isArray(v)) return v.map((x) => walk(x, ""));
-    if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
-    return SECRET_KEY.test(key) && typeof v === "string" ? REDACTED : v;
-  };
-  return walk(config, "") as DevstationConfig;
+  return redactSecrets(config) as DevstationConfig;
 }

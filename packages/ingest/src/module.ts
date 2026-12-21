@@ -193,11 +193,11 @@ export function createIngestModule(deps: ModuleDeps, opts: IngestOptions = {}): 
     let applied = false;
     let readBack = false;
     let error: string | null = null;
-    const expected = rules();
+    const wanted = rules();
     try {
-      await deps.store.putLifecycle(expected);
+      await deps.store.putLifecycle(wanted);
       applied = true;
-      readBack = lifecycleMatches(expected, await deps.store.getLifecycle());
+      readBack = lifecycleMatches(wanted, await deps.store.getLifecycle());
     } catch (err) {
       error = errorMessage(err);
       deps.log.warn("lifecycle rules could not be applied", { error });

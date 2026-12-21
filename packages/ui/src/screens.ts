@@ -2,18 +2,23 @@
  * Screen data loaders. Each screen's data comes only from contract routes through the
  * typed client; rendering lives in views.ts and is pure.
  */
+import { FieldErrorsSchema, SETTING_FIELDS, SETTING_PATHS, getPath } from "@devstation/contracts";
 import type {
+  ConfigPreview,
+  ConfigView,
   Overview,
   RequestListItem,
   SessionListItem,
   SessionSummary,
   TimelineEntry,
   TokenSpendOutput,
+  SettingPath,
+  SettingValue,
   WorktreeDetail,
 } from "@devstation/contracts";
 import type { z } from "zod";
 import type { ROUTES } from "@devstation/contracts";
-import type { ApiClient } from "./api.ts";
+import { ApiCallError, type ApiClient } from "./api.ts";
 import type { UiRoute } from "./routes.ts";
 
 export type SystemInfo = z.output<(typeof ROUTES)["system"]["response"]>;
@@ -27,7 +32,7 @@ export type ScreenData =
   | { screen: "appLogs"; items: RequestListItem[] }
   | { screen: "trace"; id: string; canonical: RequestListItem[]; spans: SpanSummary[]; timeline: TimelineEntry[] }
   | { screen: "spend"; from: string; byDay: TokenSpendOutput; byTool: TokenSpendOutput; byModel: TokenSpendOutput; byWorktree: TokenSpendOutput }
-  | { screen: "system"; info: SystemInfo }
+  | { screen: "settings"; info: SystemInfo; config: ConfigView; draft: SettingsDraft }
   | { screen: "review" }
   | { screen: "not_found"; path: string };
 
@@ -105,8 +110,10 @@ export async function loadScreen(api: ApiClient, route: UiRoute, now: Date): Pro
       if (byDay === undefined || byTool === undefined || byModel === undefined || byWorktree === undefined) throw new Error("spend: missing response");
       return { screen: "spend", from, byDay, byTool, byModel, byWorktree };
     }
-    case "system":
-      return { screen: "system", info: await api.call("system") };
+    case "settings": {
+      const [info, config] = await Promise.all([api.call("system"), api.call("configGet")]);
+      return { screen: "settings", info, config, draft: EMPTY_DRAFT };
+    }
     case "review":
       return { screen: "review" };
     case "not_found":
@@ -140,4 +147,79 @@ export async function runWorktreeAction(api: ApiClient, action: WorktreeAction, 
       return r.removed ? "Removed." : `Not removed: ${r.decision.explanation}`;
     }
   }
+}
+
+// ---------------------------------------------------------------- settings
+
+/** Raw form values by setting: text for number and endpoint fields, a boolean for switches. */
+export type FormValues = Partial<Record<SettingPath, string | boolean>>;
+
+/** The Settings form between a save attempt and its outcome: entered values, errors, a pending preview. */
+export interface SettingsDraft {
+  values: FormValues;
+  errors: Record<string, string>;
+  /** The patch awaiting confirmation, and what it would delete. */
+  set: Partial<Record<SettingPath, SettingValue>>;
+  preview: ConfigPreview | null;
+}
+
+export const EMPTY_DRAFT: SettingsDraft = { values: {}, errors: {}, set: {}, preview: null };
+
+/** One form value as the setting's type; text that is not a number stays text, so the daemon names the error. */
+function typed(path: SettingPath, raw: string | boolean): SettingValue {
+  if (typeof raw === "boolean") return raw;
+  const text = raw.trim();
+  const { kind } = SETTING_FIELDS[path];
+  if (kind === "endpoint_or_aws") return text === "" ? null : text;
+  if (kind === "endpoint" || kind === "boolean") return text;
+  return text !== "" && Number.isFinite(Number(text)) ? Number(text) : text;
+}
+
+/** The patch for a form: every field whose value differs from the saved config. */
+export function draftSet(view: ConfigView, values: FormValues): Partial<Record<SettingPath, SettingValue>> {
+  const set: Partial<Record<SettingPath, SettingValue>> = {};
+  for (const p of SETTING_PATHS) {
+    const raw = values[p];
+    if (raw === undefined) continue;
+    const v = typed(p, raw);
+    if (JSON.stringify(v) !== JSON.stringify(getPath(view.saved, p))) set[p] = v;
+  }
+  return set;
+}
+
+export type SaveOutcome =
+  | { kind: "nothing" }
+  | { kind: "preview"; preview: ConfigPreview }
+  | { kind: "invalid"; errors: Record<string, string>; message: string }
+  | { kind: "saved"; message: string };
+
+/**
+ * Saves a settings patch. Without `confirm`, a patch that shortens retention returns its preview
+ * instead of saving; refused values come back as field errors. Other failures propagate.
+ */
+export async function saveSettings(api: ApiClient, set: Partial<Record<SettingPath, SettingValue>>, confirm: boolean): Promise<SaveOutcome> {
+  if (Object.keys(set).length === 0) return { kind: "nothing" };
+  try {
+    if (!confirm) {
+      const p = await api.call("configPreview", { body: { set } });
+      if (p.needs_confirmation) return { kind: "preview", preview: p };
+    }
+    const r = await api.call("configPatch", { body: { set, confirm_retention_decrease: confirm } });
+    const parts = [`Saved ${r.changes.length} change${r.changes.length === 1 ? "" : "s"}.`];
+    if (r.lifecycle !== null) parts.push(r.lifecycle.applied ? "Bucket lifecycle rules re-applied." : `Lifecycle rules not applied (${r.lifecycle.error ?? "unknown"}); the daily sweeper uses the new days.`);
+    if (r.restart_required) parts.push("Ports and endpoints take effect after a daemon restart.");
+    return { kind: "saved", message: parts.join(" ") };
+  } catch (err) {
+    if (err instanceof ApiCallError && err.status === 400) {
+      const d = FieldErrorsSchema.safeParse(err.details);
+      if (d.success) return { kind: "invalid", errors: d.data.fields, message: "Some values were refused; see the fields marked below." };
+    }
+    throw err;
+  }
+}
+
+/** Asks the daemon to restart; returns its message for the page. */
+export async function restartDaemon(api: ApiClient): Promise<{ restarting: boolean; message: string }> {
+  const r = await api.call("daemonRestart", { body: {} });
+  return { restarting: r.restarting, message: r.message };
 }

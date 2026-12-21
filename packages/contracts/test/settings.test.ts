@@ -111,8 +111,8 @@ describe("overrides-only persistence", () => {
     expect(overridesOf(defaultConfig())).toEqual({});
   });
 
-  it("property: overrides ∘ defaults = the effective config, and no override equals its default", () => {
-    fc.assert(
+  it("property: overrides ∘ defaults = the effective config, and no override equals its default", async () => {
+    await fc.assert(
       fc.property(validConfig, (c) => {
         const o = overridesOf(c);
         expect(ConfigSchema.parse(JSON.parse(JSON.stringify(o)))).toEqual(c);
@@ -129,8 +129,8 @@ describe("overrides-only persistence", () => {
 });
 
 describe("applySettings", () => {
-  it("property: any valid partial patch yields a config holding exactly those values, other fields unchanged", () => {
-    fc.assert(
+  it("property: any valid partial patch yields a config holding exactly those values, other fields unchanged", async () => {
+    await fc.assert(
       fc.property(validConfig, validPatch, (base, patch) => {
         const r = applySettings(base, patch);
         if (!r.ok) {
@@ -164,7 +164,7 @@ describe("applySettings", () => {
     );
   });
 
-  it("property: an invalid value is always refused and reported on its field", () => {
+  it("property: an invalid value is always refused and reported on its field", async () => {
     const invalid = fc.oneof(
       fc.record({ path: fc.constantFrom<SettingPath>("retention.agent_days", "retention.index_days", "retention.app_days", "mcp.response_cap_bytes"), value: fc.oneof(fc.integer({ max: 0 }), fc.constant(1.5), fc.string(), fc.constant(null), fc.boolean()) }),
       fc.record({ path: fc.constantFrom<SettingPath>("warnings.bucket_gb", "warnings.free_disk_gb", "mcp.max_search_window_days"), value: fc.oneof(fc.double({ max: 0, noNaN: true }), fc.string(), fc.constant(null)) }),
@@ -172,7 +172,7 @@ describe("applySettings", () => {
       fc.record({ path: fc.constant<SettingPath>("notifications.enabled"), value: fc.oneof(fc.string(), fc.integer(), fc.constant(null)) }),
       fc.record({ path: fc.constant<SettingPath>("queue.endpoint"), value: fc.oneof(fc.constant("::nope"), fc.constant(null), fc.integer()) }),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(validConfig, invalid, (base, { path, value }) => {
         const r = applySettings(base, { [path]: value });
         expect(r.ok).toBe(false);

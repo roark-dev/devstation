@@ -122,7 +122,7 @@ describe("retentionPreview (shortening retention)", () => {
   it("property: the preview counts exactly what the sweeper then deletes under the new rules", async () => {
     const prefixes = ["agent/claude-code/logs", "agent/codex/traces", "app/wt1/api/logs", "index/agent"];
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.record({ p: fc.constantFrom(...prefixes), age: fc.integer({ min: 0, max: 400 }), size: fc.integer({ min: 0, max: 50 }) }), { maxLength: 30 }),
         fc.integer({ min: 1, max: 364 }),
         fc.integer({ min: 1, max: 364 }),

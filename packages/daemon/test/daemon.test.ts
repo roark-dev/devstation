@@ -124,7 +124,8 @@ describe("daemon skeleton", () => {
   it("answers every stubbed route with a 501 ApiError", async () => {
     const { d: daemon } = await start();
     for (const [name, r] of Object.entries(ROUTES)) {
-      if (name === "health" || name === "system" || name === "overview") continue;
+      // Daemon-owned routes answer for real; guarded settings routes need the UI's token (settings.test.ts).
+      if (name === "health" || name === "system" || name === "overview" || name === "configGet" || "guarded" in r) continue;
       const p = r.path.replace(/:\w+/g, "x");
       const body = name === "telemetryList" ? { kind: "agent" } : name === "telemetryGet" ? { kind: "agent", id: "x" } : name === "telemetrySearch" ? { kind: "agent", query: "x" } : name === "repoAdd" || name === "worktreeAdopt" ? { path: "/x" } : name === "worktreeCreate" ? { repo: "x", branch: "y" } : name === "worktreeKeep" ? { hours: 1 } : {};
       const res = await fetch(`${daemon.url}${p}`, { method: r.method, body: r.method === "POST" ? JSON.stringify(body) : undefined });
@@ -161,7 +162,7 @@ describe("daemon skeleton", () => {
     expect(JSON.parse(lines[0] ?? "{}")).toMatchObject({ actor: "ui", action: "reap", ok: false });
   });
 
-  it("system reports config, pinned images and the state dir", async () => {
+  it("system reports config, images and the state dir", async () => {
     const { d: daemon, dir } = await start();
     const res = await fetch(`${daemon.url}/api/system`);
     expect(await res.json()).toMatchObject({ state_dir: dir, images: { collector: expect.stringContaining("0.167.0") as unknown } });

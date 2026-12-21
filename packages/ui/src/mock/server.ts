@@ -128,7 +128,7 @@ export async function startMockServer(opts: MockServerOptions = {}): Promise<Moc
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/__mock/")) {
       void (async () => {
         try {
-          const text = method === "POST" ? await readBody(req) : "";
+          const text = method === "POST" || method === "PATCH" ? await readBody(req) : "";
           if (url.pathname.startsWith("/__mock/")) {
             await control(mock, url.pathname, text, res);
             return;

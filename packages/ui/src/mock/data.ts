@@ -10,8 +10,18 @@ import path from "node:path";
 import { MemoryStore } from "@devstation/store";
 import {
   CHECKPOINT_KEY,
+  BadRequestError,
+  ConfigPatchRequestSchema,
   ConflictError,
   IMAGES,
+  applySettings,
+  overridesOf,
+  redactConfig,
+  restartPending,
+  retentionDecreases,
+  type ConfigView,
+  type DevstationConfig,
+  type RetentionPreview,
   NotFoundError,
   OverviewSchema,
   RegistrySchema,
@@ -438,6 +448,50 @@ export async function createMock(opts: MockOptions = {}) {
     emit({ type: "overview.updated", at: iso(new Date()) });
   };
 
+  // Settings: what config.json would hold, and what the mock "daemon" runs with.
+  let savedConfig: DevstationConfig = defaultConfig();
+  let runningConfig: DevstationConfig = defaultConfig();
+  const configView = (): ConfigView => ({
+    file: "/mock/.devstation/config.json",
+    saved: redactConfig(savedConfig),
+    running: redactConfig(runningConfig),
+    defaults: redactConfig(defaultConfig()),
+    overrides: overridesOf(savedConfig),
+    restart_pending: restartPending(runningConfig, savedConfig),
+    supervised: false,
+  });
+  /** The mock's preview: objects under each shortened prefix last written before the new cutoff. */
+  const previewOf = async (next: DevstationConfig): Promise<RetentionPreview | null> => {
+    const shorter = retentionDecreases(runningConfig, next);
+    if (shorter.length === 0) return null;
+    const rules: RetentionPreview["rules"] = [];
+    const areas = new Map<string, { objects: number; bytes: number }>();
+    for (const p of shorter) {
+      const key = p.slice("retention.".length) as "agent_days" | "index_days" | "app_days";
+      const prefix = `${key.replace("_days", "")}/`;
+      const cutoff = now.getTime() - next.retention[key] * DAY_MS;
+      const old = (await store.list(prefix)).filter((o) => o.lastModified.getTime() < cutoff);
+      for (const o of old) {
+        const area = o.key.split(/\/\d{4}\//)[0] ?? o.key;
+        const a = areas.get(area) ?? { objects: 0, bytes: 0 };
+        areas.set(area, { objects: a.objects + 1, bytes: a.bytes + o.size });
+      }
+      rules.push({ path: p, prefix, from_days: runningConfig.retention[key], to_days: next.retention[key], objects: old.length, bytes: old.reduce((n, o) => n + o.size, 0) });
+    }
+    return {
+      listed_at: iso(new Date()),
+      rules,
+      areas: [...areas].map(([area, v]) => ({ area, ...v })).toSorted((a, b) => b.bytes - a.bytes),
+      total: { objects: rules.reduce((n, r) => n + r.objects, 0), bytes: rules.reduce((n, r) => n + r.bytes, 0) },
+    };
+  };
+  const validated = (b: unknown): { next: DevstationConfig; changes: ReturnType<typeof restartPending>; confirm: boolean } => {
+    const req = ConfigPatchRequestSchema.parse(b);
+    const r = applySettings(savedConfig, req.set);
+    if (!r.ok) throw new BadRequestError("invalid settings", { fields: r.errors });
+    return { next: r.config, changes: r.changes, confirm: req.confirm_retention_decrease };
+  };
+
   const R = ROUTES;
   const handlers: Record<RouteName, Handler> = {
     health: () => Promise.resolve({ ok: true, version: MOCK_VERSION, started_at: startedAt, pid: process.pid }),
@@ -610,7 +664,24 @@ export async function createMock(opts: MockOptions = {}) {
     indexRebuild: () => Promise.resolve({ objects_read: objects.length, sessions_written: sessions.length, rollups_written: rollups.length, duration_ms: 12 }),
     storage: () => storage(),
     system: () =>
-      Promise.resolve({ version: MOCK_VERSION, config: defaultConfig(), state_dir: "/mock/.devstation", images: { ...IMAGES }, reaper_log: reaperLog, audit }),
+      Promise.resolve({ version: MOCK_VERSION, config: redactConfig(savedConfig), state_dir: "/mock/.devstation", images: { ...IMAGES }, reaper_log: reaperLog, audit }),
+    configGet: () => Promise.resolve(configView()),
+    configPreview: async (_p, b) => {
+      const { next, changes } = validated(b);
+      const retention = await previewOf(next);
+      return { changes, needs_confirmation: retention !== null, retention };
+    },
+    configPatch: (_p, b) => {
+      const { next, changes, confirm } = validated(b);
+      if (retentionDecreases(runningConfig, next).length > 0 && !confirm) return Promise.reject(new ConflictError("shortening retention deletes telemetry; confirm it"));
+      savedConfig = next;
+      // Every live setting is in one of these groups; ports and endpoints wait for a restart.
+      runningConfig = { ...runningConfig, retention: next.retention, warnings: next.warnings, mcp: next.mcp, notifications: next.notifications };
+      const retentionChanged = changes.some((c) => c.path.startsWith("retention."));
+      const view = configView();
+      return Promise.resolve({ changes, restart_required: view.restart_pending.length > 0, lifecycle: retentionChanged ? { applied: true, read_back: true, error: null } : null, view });
+    },
+    daemonRestart: () => Promise.resolve({ restarting: false, supervised: false, message: "The mock daemon does not restart." }),
   };
 
   /** Runs a route the way the daemon would: validate the request, map errors, validate the response. */
@@ -626,6 +697,7 @@ export async function createMock(opts: MockOptions = {}) {
     } catch (err) {
       if (err instanceof NotFoundError) return errorResponse(404, "not_found", err.message);
       if (err instanceof ConflictError) return errorResponse(409, "conflict", err.message);
+      if (err instanceof BadRequestError) return errorResponse(400, "bad_request", err.message, err.details);
       return errorResponse(500, "internal", err instanceof Error ? err.message : String(err));
     }
     if (route.mutates) audit.push({ at: iso(new Date()), actor: "ui", action: name, target: params.id ?? null, ok: true, detail: {} });
@@ -646,7 +718,7 @@ export async function createMock(opts: MockOptions = {}) {
       }
       if (params === null) continue;
       let body: unknown = null;
-      if (method === "POST") {
+      if (method === "POST" || method === "PATCH") {
         try {
           body = bodyText.trim() === "" ? {} : (JSON.parse(bodyText) as unknown);
         } catch (err) {

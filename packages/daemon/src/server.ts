@@ -2,13 +2,19 @@
  * The daemon's HTTP server: REST under /api (driven by the contract route table), SSE at
  * /api/events, MCP at /mcp, the web UI at /. Binds 127.0.0.1 only.
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { z } from "zod";
 import {
   AuditEntrySchema,
+  BadRequestError,
   ConflictError,
+  ConfigPatchRequestSchema,
+  LEGACY_UI_PATHS,
+  TOKEN_HEADER,
+  TOKEN_META,
   EVENTS_PATH,
   IMAGES,
   MCP_PATH,
@@ -17,7 +23,9 @@ import {
   ROUTES,
   STATE_FILES,
   matchPath,
+  redactConfig,
   type ApiError,
+  type DaemonRestartResponse,
   type DevstationConfig,
   type Modules,
   type Overview,
@@ -31,6 +39,7 @@ import {
 import { appendJsonLine } from "./config.ts";
 import type { EventBus } from "./events.ts";
 import type { JobStatus } from "./scheduler.ts";
+import type { SettingsService } from "./settings.ts";
 
 /** Daemon-composed views over the modules (overview, worktree detail, storage with database sizes). */
 export interface Views {
@@ -52,9 +61,19 @@ export interface ServerDeps {
   startedAt: Date;
   /** Directory with the built web UI (index.html); a placeholder page is served if absent. */
   uiDir: string | null;
+  /** Per-daemon token for `guarded` routes; put into the web UI page this daemon serves. */
+  token: string;
+  settings: SettingsService;
+  /** `POST /api/daemon/restart`: restarts under the LaunchAgent, otherwise says what to run. */
+  restart(): DaemonRestartResponse;
 }
 
-type Handler = (params: Record<string, string>, body: unknown) => Promise<unknown>;
+/** Per-request context: a handler fills `audit` with what the audit log should record. */
+interface Ctx {
+  audit: Record<string, unknown>;
+}
+
+type Handler = (params: Record<string, string>, body: unknown, ctx: Ctx) => Promise<unknown>;
 
 function parse<S extends z.ZodType>(schema: S, body: unknown): z.output<S> {
   return schema.parse(body ?? {});
@@ -94,12 +113,23 @@ export function handlers(d: ServerDeps): Record<RouteName, Handler> {
     storage: () => views.storage(),
     system: async () => ({
       version: d.version,
-      config: d.config,
+      config: redactConfig(d.config),
       state_dir: d.stateDir,
       images: { ...IMAGES },
       reaper_log: await worktrees.reaperLog(100).catch(() => []),
       audit: readAudit(d.stateDir, 100),
     }),
+    configGet: () => Promise.resolve(d.settings.view()),
+    configPreview: (_p, b) => d.settings.preview(ConfigPatchRequestSchema.parse(b)),
+    configPatch: (_p, b, ctx) =>
+      d.settings.patch(ConfigPatchRequestSchema.parse(b), (a) => {
+        ctx.audit = { ...a };
+      }),
+    daemonRestart: (_p, _b, ctx) => {
+      const r = d.restart();
+      ctx.audit = { restarting: r.restarting, supervised: r.supervised };
+      return Promise.resolve(r);
+    },
   };
 }
 
@@ -139,7 +169,8 @@ function errorBody(code: ApiError["error"]["code"], message: string, details?: u
 export function toApiError(err: unknown): { status: number; body: ApiError } {
   if (err instanceof z.ZodError) return { status: 400, body: errorBody("bad_request", "invalid request", err.issues) };
   if (err instanceof NotImplementedError) return { status: 501, body: errorBody("not_implemented", err.message) };
-  if (err instanceof ConflictError) return { status: 409, body: errorBody("conflict", err.message) };
+  if (err instanceof BadRequestError) return { status: 400, body: errorBody("bad_request", err.message, err.details) };
+  if (err instanceof ConflictError) return { status: 409, body: errorBody("conflict", err.message, err.details) };
   if (err instanceof NotFoundError) return { status: 404, body: errorBody("not_found", err.message) };
   return { status: 500, body: errorBody("internal", err instanceof Error ? err.message : String(err)) };
 }
@@ -158,6 +189,38 @@ async function readBody(req: http.IncomingMessage): Promise<unknown> {
 }
 
 const ACTORS = new Set(["cli", "ui", "daemon", "mcp", "desktop"]);
+
+/** This daemon's own origins and hosts: 127.0.0.1 and localhost on the port the request came in on. */
+function ownHosts(req: http.IncomingMessage): { origins: Set<string>; hosts: Set<string> } {
+  const port = req.socket.localPort ?? 0;
+  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  return { hosts, origins: new Set([...hosts].map((h) => `http://${h}`)) };
+}
+
+const hostIsOwn = (req: http.IncomingMessage): boolean => ownHosts(req).hosts.has(req.headers.host ?? "");
+
+function tokenMatches(given: string | string[] | undefined, token: string): boolean {
+  if (typeof given !== "string") return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Why a request may not run this route, or null. Any write carrying another origin's `Origin` is
+ * refused (a web page posting to the daemon); the CLI sends none. Guarded routes also need this
+ * daemon's own `Origin` and `Host` and the token from the page it served.
+ */
+export function refusal(req: http.IncomingMessage, route: { mutates: boolean; guarded?: boolean }, token: string): string | null {
+  const origin = req.headers.origin;
+  const { origins } = ownHosts(req);
+  if ((route.mutates || route.guarded === true) && origin !== undefined && !origins.has(origin)) return `requests from ${origin} may not change devstation`;
+  if (route.guarded !== true) return null;
+  if (origin === undefined) return "settings change only from the Devstation web UI (no Origin header)";
+  if (!hostIsOwn(req)) return `unexpected Host ${req.headers.host ?? "(none)"}`;
+  if (!tokenMatches(req.headers[TOKEN_HEADER], token)) return "missing or stale devstation token; reload the page";
+  return null;
+}
 
 export function createServer(d: ServerDeps): http.Server {
   const table = handlers(d);
@@ -188,11 +251,17 @@ export function createServer(d: ServerDeps): http.Server {
         if (route.method !== method) continue;
         const params = matchPath(route.path, url.pathname);
         if (params === null) continue;
+        const refused = refusal(req, route, d.token);
+        const ctx: Ctx = { audit: refused === null ? {} : { refused } };
         void (async () => {
           let ok = false;
           try {
-            const body = method === "POST" ? await readBody(req) : null;
-            const result = await table[name](params, body);
+            if (refused !== null) {
+              send(res, 403, errorBody("forbidden", refused));
+              return;
+            }
+            const body = method === "POST" || method === "PATCH" ? await readBody(req) : null;
+            const result = await table[name](params, body, ctx);
             ok = true;
             send(res, 200, result);
             if (route.mutates && route.module === "worktrees") announce(d.events, params.id ?? idOf(result));
@@ -208,7 +277,7 @@ export function createServer(d: ServerDeps): http.Server {
                 action: name,
                 target: params.id ?? null,
                 ok,
-                detail: {},
+                detail: ctx.audit,
               });
             }
           }
@@ -219,7 +288,14 @@ export function createServer(d: ServerDeps): http.Server {
       return;
     }
 
-    serveUi(d.uiDir, url.pathname, res);
+    const legacy = LEGACY_UI_PATHS[url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname];
+    if (legacy !== undefined) {
+      res.writeHead(301, { location: legacy + url.search });
+      res.end();
+      return;
+    }
+
+    serveUi(d.uiDir, url.pathname, res, hostIsOwn(req) ? d.token : null);
   });
 }
 
@@ -232,7 +308,12 @@ const MIME: Record<string, string> = {
   ".png": "image/png",
 };
 
-function serveUi(uiDir: string | null, pathname: string, res: http.ServerResponse): void {
+/** The page with the token as `<meta name="devstation-token">`, for the UI's guarded writes. */
+export function withToken(page: string, token: string): string {
+  return page.replace("</head>", `<meta name="${TOKEN_META}" content="${token}"></head>`);
+}
+
+function serveUi(uiDir: string | null, pathname: string, res: http.ServerResponse, token: string | null): void {
   if (uiDir === null || !fs.existsSync(path.join(uiDir, "index.html"))) {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end("<!doctype html><title>devstation</title><p>devstation daemon is running. The web UI is not built yet.</p>");
@@ -243,6 +324,13 @@ function serveUi(uiDir: string | null, pathname: string, res: http.ServerRespons
   if (!file.startsWith(uiDir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     // Client-side routes (/sessions/<id>, /worktrees/<id>) fall back to the SPA shell.
     file = path.join(uiDir, "index.html");
+  }
+  if (path.basename(file) === "index.html") {
+    // Never cached: the token changes with every daemon start. A foreign Host gets no token.
+    const page = fs.readFileSync(file, "utf8");
+    res.writeHead(200, { "content-type": MIME[".html"], "cache-control": "no-store" });
+    res.end(token === null ? page : withToken(page, token));
+    return;
   }
   res.writeHead(200, { "content-type": MIME[path.extname(file)] ?? "application/octet-stream" });
   fs.createReadStream(file).pipe(res);

@@ -38,11 +38,23 @@ export class NotImplementedError extends Error {
   }
 }
 
-/** Raised for guardrail refusals; the API maps it to 409. */
+/** Raised for guardrail refusals; the API maps it to 409 (with `details` when given). */
 export class ConflictError extends Error {
-  constructor(message: string) {
+  readonly details: unknown;
+  constructor(message: string, details?: unknown) {
     super(message);
     this.name = "ConflictError";
+    this.details = details;
+  }
+}
+
+/** Raised for input the schema accepts but the daemon refuses (e.g. a taken port); the API maps it to 400. */
+export class BadRequestError extends Error {
+  readonly details: unknown;
+  constructor(message: string, details?: unknown) {
+    super(message);
+    this.name = "BadRequestError";
+    this.details = details;
   }
 }
 

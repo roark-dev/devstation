@@ -2,6 +2,7 @@
  * Daemon assembly: config, store, the three track modules, scheduler, HTTP server. `startDaemon`
  * is what `devstationd` runs and what tests call with a temporary state dir and port 0.
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
 import net from "node:net";
@@ -20,10 +21,11 @@ import {
   type ServiceCheck,
   type StackStatus,
   type StoragePanel,
+  type StoreClient,
   type WorktreeActivity,
   type WorktreeDetail,
 } from "@devstation/contracts";
-import { createIngestModule, type IngestOptions } from "@devstation/ingest";
+import { createIngestModule, isPortFree, type IngestOptions } from "@devstation/ingest";
 import { createReadPathModule, type ReadPathOptions } from "@devstation/read-path";
 import { S3Store } from "@devstation/store";
 import { createWorktreesModule, type WorktreesAdapters } from "@devstation/worktrees";
@@ -32,6 +34,7 @@ import { EventBus } from "./events.ts";
 import { composeOverview, composeWorktreeDetail, emptyActivity, notifiableWarnings, withDatabaseBytes, type OverviewInputs } from "./overview.ts";
 import { Scheduler } from "./scheduler.ts";
 import { createServer, type Views } from "./server.ts";
+import { manualRestartMessage, SettingsService } from "./settings.ts";
 
 export const VERSION = "0.1.0";
 
@@ -83,6 +86,13 @@ export interface StartOptions {
   jobs?: boolean;
   /** Bring the Compose stack up after listening, as devstationd does at login (default false). */
   upOnStart?: boolean;
+  /** The object store; default an `S3Store` on `config.store` (tests pass a MemoryStore). */
+  store?: StoreClient;
+  /**
+   * Who restarts the daemon. `supervised` (devstationd under its LaunchAgent, KeepAlive): a clean
+   * exit is restarted by launchd, so `restart` exits. Otherwise the daemon never exits on request.
+   */
+  supervisor?: { supervised: boolean; restart(): void };
 }
 
 export interface RunningDaemon {
@@ -286,11 +296,13 @@ export async function startDaemon(opts: StartOptions): Promise<RunningDaemon> {
   const deps: ModuleDeps = {
     config,
     stateDir: opts.stateDir,
-    store: new S3Store(config.store),
+    store: opts.store ?? new S3Store(config.store),
     clock: { now: () => new Date() },
     log,
+    // Notifications (toasts and macOS banners) are a live setting, off by default; warnings stay on the overview.
     notify: (n) => {
-      events.notify(n);
+      if (config.notifications.enabled) events.notify(n);
+      else log.info("notification not sent: notifications are off in Settings", { title: n.title, link: n.link });
     },
     emit: (e) => {
       events.emit(e);
@@ -322,6 +334,17 @@ export async function startDaemon(opts: StartOptions): Promise<RunningDaemon> {
   if (port !== 0 && !(await portFree(port))) {
     throw new Error(`port ${port} is already in use on 127.0.0.1; set ports.daemon in ${path.join(opts.stateDir, "config.json")}`);
   }
+  const supervisor = opts.supervisor ?? { supervised: false, restart: () => undefined };
+  const settings = new SettingsService({
+    stateDir: opts.stateDir,
+    running: config,
+    store: deps.store,
+    applyRetention: () => modules.ingest.applyRetention(),
+    clock: deps.clock,
+    isPortFree,
+    supervised: supervisor.supervised,
+    log,
+  });
   const server = createServer({
     config,
     stateDir: opts.stateDir,
@@ -331,6 +354,17 @@ export async function startDaemon(opts: StartOptions): Promise<RunningDaemon> {
     version: VERSION,
     startedAt: new Date(),
     uiDir: opts.uiDir ?? null,
+    token: crypto.randomBytes(32).toString("base64url"),
+    settings,
+    restart: () => {
+      if (!supervisor.supervised) return { restarting: false, supervised: false, message: manualRestartMessage(process.pid) };
+      log.info("devstationd restarting on request; launchd starts it again");
+      // After the response is on its way.
+      setTimeout(() => {
+        supervisor.restart();
+      }, 200);
+      return { restarting: true, supervised: true, message: "devstationd is exiting; launchd starts it again within about 10 seconds." };
+    },
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

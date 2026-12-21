@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import { UI_PATHS } from "@devstation/contracts";
-import { NAV, parseDeepLink, parseUiPath, uiPathOf, type UiRoute } from "../src/routes.ts";
+import { NAV, canonicalPath, parseDeepLink, parseUiPath, uiPathOf, type UiRoute } from "../src/routes.ts";
 
 // Ids are opaque strings; "." and ".." are excluded because URL parsers resolve them as dot segments.
 const id = fc.string({ unit: "grapheme", minLength: 1, maxLength: 40 }).filter((s) => s !== "." && s !== "..");
@@ -11,7 +11,7 @@ const route: fc.Arbitrary<UiRoute> = fc.oneof(
   fc.constant<UiRoute>({ screen: "sessions" }),
   fc.constant<UiRoute>({ screen: "appLogs" }),
   fc.constant<UiRoute>({ screen: "spend" }),
-  fc.constant<UiRoute>({ screen: "system" }),
+  fc.constant<UiRoute>({ screen: "settings" }),
   fc.constant<UiRoute>({ screen: "review" }),
   id.map((v): UiRoute => ({ screen: "worktree", id: v })),
   id.map((v): UiRoute => ({ screen: "session", id: v })),
@@ -44,7 +44,17 @@ describe("UI paths", () => {
   });
 
   it("has seven nav slots, Review last", () => {
-    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Worktrees", "Sessions", "App logs", "Spend", "System", "Review"]);
+    expect(NAV.map((n) => n.label)).toEqual(["Overview", "Worktrees", "Sessions", "App logs", "Spend", "Settings", "Review"]);
+  });
+
+  it("System is now Settings: the old path opens Settings and names its canonical path", () => {
+    expect(UI_PATHS.settings).toBe("/settings");
+    expect(parseUiPath("/settings")).toEqual({ screen: "settings" });
+    expect(parseUiPath("/system")).toEqual({ screen: "settings" });
+    expect(parseUiPath("/system/")).toEqual({ screen: "settings" });
+    expect(canonicalPath("/system")).toBe("/settings");
+    expect(canonicalPath("/system/")).toBe("/settings");
+    expect(canonicalPath("/sessions")).toBe("/sessions");
   });
 });
 
@@ -57,6 +67,11 @@ describe("devstation:// deep links", () => {
         expect(parseDeepLink(`devstation://${p}`)).toBe(p);
       }),
     );
+  });
+
+  it("an old devstation://system link opens Settings", () => {
+    expect(parseDeepLink("devstation://system")).toBe("/settings");
+    expect(parseDeepLink("devstation:///system?x=1")).toBe("/settings?x=1");
   });
 
   it("keeps a query string and drops a fragment", () => {

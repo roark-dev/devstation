@@ -3,11 +3,23 @@
  * contract routes, and live updates from /api/events (health, notifications, refreshes).
  * The overview is also polled (POLL_MS, 15 s) so a missed event still shows within a minute.
  */
-import { EVENTS_PATH, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
+import { EVENTS_PATH, SETTING_PATHS, TOKEN_META, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
 import { createApiClient } from "../api.ts";
 import { applyHealth, parseServerEvent } from "../events.ts";
-import { parseUiPath, type UiRoute } from "../routes.ts";
-import { loadScreen, POLL_MS, runWorktreeAction, isWorktreeAction, type ScreenData } from "../screens.ts";
+import { canonicalPath, parseUiPath, type UiRoute } from "../routes.ts";
+import {
+  EMPTY_DRAFT,
+  draftSet,
+  isWorktreeAction,
+  loadScreen,
+  POLL_MS,
+  restartDaemon,
+  runWorktreeAction,
+  saveSettings,
+  type FormValues,
+  type ScreenData,
+  type SettingsDraft,
+} from "../screens.ts";
 import { renderBanner, renderError, renderNav, renderScreen, renderToasts, type Connection } from "../views.ts";
 
 function byId(id: string): HTMLElement {
@@ -20,7 +32,12 @@ const navEl = byId("nav");
 const bannerEl = byId("banner");
 const mainEl = byId("main");
 const toastsEl = byId("toasts");
-const api = createApiClient((url, init) => fetch(url, init), "");
+// The daemon puts its per-daemon token in the page; settings writes need it.
+const token = document.querySelector(`meta[name="${TOKEN_META}"]`)?.getAttribute("content") ?? null;
+const api = createApiClient((url, init) => fetch(url, init), "", token);
+
+// An old path (/system) shows its new URL.
+if (canonicalPath(location.pathname) !== location.pathname) history.replaceState(null, "", canonicalPath(location.pathname) + location.search + location.hash);
 
 let route: UiRoute = parseUiPath(location.pathname);
 let data: ScreenData | null = null;
@@ -149,6 +166,108 @@ async function poll(): Promise<void> {
   }
 }
 
+// ---------------------------------------------------------------- settings
+
+function readForm(): FormValues {
+  const values: FormValues = {};
+  for (const p of SETTING_PATHS) {
+    const el = document.querySelector<HTMLInputElement>(`[data-settings-form] input[name="${p}"]`);
+    if (el === null) continue;
+    values[p] = el.type === "checkbox" ? el.checked : el.value;
+  }
+  return values;
+}
+
+function setDraft(draft: SettingsDraft): void {
+  if (data?.screen !== "settings") return;
+  data = { ...data, draft };
+  paintMain();
+}
+
+async function save(confirmed: boolean): Promise<void> {
+  if (data?.screen !== "settings") return;
+  const values = confirmed ? data.draft.values : readForm();
+  const set = confirmed ? data.draft.set : draftSet(data.config, values);
+  try {
+    const out = await saveSettings(api, set, confirmed);
+    switch (out.kind) {
+      case "nothing":
+        notice = "Nothing changed.";
+        setDraft(EMPTY_DRAFT);
+        return;
+      case "preview":
+        notice = null;
+        setDraft({ values, errors: {}, set, preview: out.preview });
+        document.querySelector("[data-retention-preview]")?.scrollIntoView();
+        return;
+      case "invalid":
+        notice = out.message;
+        setDraft({ values, errors: out.errors, set: {}, preview: null });
+        return;
+      case "saved":
+        notice = out.message;
+        await load(true);
+        return;
+    }
+  } catch (err) {
+    notice = `Failed: ${message(err)}`;
+    setDraft({ values, errors: {}, set: {}, preview: null });
+  }
+}
+
+function resetField(button: HTMLElement): void {
+  const input = document.querySelector<HTMLInputElement>(`[data-settings-form] input[name="${button.dataset.field ?? ""}"]`);
+  if (input === null) return;
+  const def = button.dataset.defaultValue ?? "";
+  if (input.type === "checkbox") input.checked = def === "true";
+  else input.value = def;
+  input.closest(".setting")?.classList.add("edited");
+}
+
+async function restart(): Promise<void> {
+  try {
+    const r = await restartDaemon(api);
+    notice = r.message;
+    paintMain();
+    if (!r.restarting) return;
+    // Reload once the new process answers (a changed daemon port means a new address: the notice says so).
+    const before = (await api.call("health").catch(() => null))?.pid;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((res) => setTimeout(res, 1000));
+      const h = await api.call("health").catch(() => null);
+      if (h !== null && h.pid !== before) {
+        location.reload();
+        return;
+      }
+    }
+    notice = "The daemon has not answered here for a minute. If its port changed, open the new address.";
+    paintMain();
+  } catch (err) {
+    notice = `Failed: ${message(err)}`;
+    paintMain();
+  }
+}
+
+async function settingsAction(action: string, button: HTMLElement): Promise<boolean> {
+  switch (action) {
+    case "reset-field":
+      resetField(button);
+      return true;
+    case "confirm-save":
+      await save(true);
+      return true;
+    case "cancel-save":
+      notice = "Not saved.";
+      setDraft(EMPTY_DRAFT);
+      return true;
+    case "restart-daemon":
+      if (confirm("Restart devstationd now? Collection pauses for a few seconds.")) await restart();
+      return true;
+    default:
+      return false;
+  }
+}
+
 async function act(action: string, id: string): Promise<void> {
   if (!isWorktreeAction(action)) return;
   if (action === "reap" && !confirm(`Remove worktree ${id}? This deletes its checkout, branch, database and app logs.`)) return;
@@ -170,8 +289,9 @@ document.addEventListener("click", (ev) => {
     return;
   }
   const button = t.closest<HTMLButtonElement>("button[data-action]");
-  if (button !== null) {
-    void act(button.dataset.action ?? "", button.dataset.id ?? "");
+  if (button !== null && button.type !== "submit") {
+    const action = button.dataset.action ?? "";
+    void settingsAction(action, button).then((handled) => (handled ? undefined : act(action, button.dataset.id ?? "")));
     return;
   }
   const a = t.closest("a");
@@ -182,6 +302,16 @@ document.addEventListener("click", (ev) => {
   const toast = a.closest<HTMLElement>("[data-notification]");
   if (toast !== null) toasts = toasts.filter((n) => n.id !== toast.dataset.notification);
   navigate(u.href);
+});
+
+document.addEventListener("submit", (ev) => {
+  if (!(ev.target instanceof HTMLFormElement) || !ev.target.hasAttribute("data-settings-form")) return;
+  ev.preventDefault();
+  void save(false);
+});
+
+document.addEventListener("input", (ev) => {
+  if (ev.target instanceof HTMLInputElement) ev.target.closest(".setting")?.classList.add("edited");
 });
 
 window.addEventListener("popstate", onLocation);

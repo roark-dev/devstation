@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Exec } from "../src/docker.ts";
-import { LAUNCH_AGENT_LABEL, installLaunchAgent, renderLaunchAgent } from "../src/launchagent.ts";
+import { LAUNCH_AGENT_LABEL, installLaunchAgent, isLaunchAgentProcess, renderLaunchAgent } from "../src/launchagent.ts";
 
 let home: string;
 beforeEach(() => {
@@ -85,5 +85,14 @@ describe("installLaunchAgent", () => {
 
   it("reports a failed bootstrap", async () => {
     await expect(installLaunchAgent({ home, launchctl: failing, uid: 501 })).rejects.toThrow(/Bootstrap failed/);
+  });
+});
+
+describe("isLaunchAgentProcess", () => {
+  it("only devstationd started by launchd for its own label may exit to restart", () => {
+    expect(isLaunchAgentProcess({ XPC_SERVICE_NAME: LAUNCH_AGENT_LABEL }, 1)).toBe(true);
+    expect(isLaunchAgentProcess({ XPC_SERVICE_NAME: LAUNCH_AGENT_LABEL }, 4242)).toBe(false);
+    expect(isLaunchAgentProcess({ XPC_SERVICE_NAME: "0" }, 1)).toBe(false);
+    expect(isLaunchAgentProcess({}, 1)).toBe(false);
   });
 });

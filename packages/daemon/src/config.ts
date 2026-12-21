@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ConfigSchema, STATE_FILES, type DevstationConfig } from "@devstation/contracts";
+import { ConfigSchema, STATE_FILES, overridesOf, type DevstationConfig } from "@devstation/contracts";
 
 export function stateDir(env: NodeJS.ProcessEnv = process.env): string {
   const override = env.DEVSTATION_HOME;
@@ -33,8 +33,27 @@ export function loadConfig(dir: string): DevstationConfig {
   return parsed.data;
 }
 
+/** Where `saveConfig` keeps the previous config.json. */
+export const CONFIG_BACKUP = `${STATE_FILES.config}.bak`;
+
+/**
+ * Writes config.json with only what differs from the defaults (temp file + rename), after
+ * copying the previous file to config.json.bak. Returns the backup path, or null if there was
+ * no previous file.
+ */
+export function saveConfig(dir: string, config: DevstationConfig): string | null {
+  const file = path.join(dir, STATE_FILES.config);
+  let backup: string | null = null;
+  if (fs.existsSync(file)) {
+    backup = path.join(dir, CONFIG_BACKUP);
+    writeFileAtomic(backup, fs.readFileSync(file));
+  }
+  writeFileAtomic(file, `${JSON.stringify(overridesOf(config), null, 2)}\n`);
+  return backup;
+}
+
 /** Atomic write: temp file in the same directory, then rename. */
-export function writeFileAtomic(file: string, data: string): void {
+export function writeFileAtomic(file: string, data: string | Uint8Array): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
   fs.writeFileSync(tmp, data);

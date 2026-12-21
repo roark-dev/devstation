@@ -2,10 +2,10 @@
  * Client routes. Paths come from the contract's UI_PATHS; parsing is the inverse, so every
  * stable URL (and `devstation://<path>` deep link) maps to exactly one screen.
  */
-import { UI_PATHS, matchPath } from "@devstation/contracts";
+import { LEGACY_UI_PATHS, UI_PATHS, matchPath } from "@devstation/contracts";
 
 export type UiRoute =
-  | { screen: "overview" | "sessions" | "appLogs" | "spend" | "system" | "review" }
+  | { screen: "overview" | "sessions" | "appLogs" | "spend" | "settings" | "review" }
   | { screen: "worktree" | "session" | "trace"; id: string }
   | { screen: "not_found"; path: string };
 
@@ -19,8 +19,8 @@ export function uiPathOf(r: UiRoute): string {
       return UI_PATHS.appLogs;
     case "spend":
       return UI_PATHS.spend;
-    case "system":
-      return UI_PATHS.system;
+    case "settings":
+      return UI_PATHS.settings;
     case "review":
       return UI_PATHS.review;
     case "worktree":
@@ -39,7 +39,7 @@ const STATIC: Record<string, UiRoute> = {
   [UI_PATHS.sessions]: { screen: "sessions" },
   [UI_PATHS.appLogs]: { screen: "appLogs" },
   [UI_PATHS.spend]: { screen: "spend" },
-  [UI_PATHS.system]: { screen: "system" },
+  [UI_PATHS.settings]: { screen: "settings" },
   [UI_PATHS.review]: { screen: "review" },
 };
 
@@ -62,9 +62,16 @@ function safeMatch(pattern: string, path: string): Record<string, string> | null
   }
 }
 
-/** Parses a URL pathname (without query) into a route. */
+const trimSlash = (pathname: string): string => (pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname);
+
+/** An old UI path's new home (`/system` → `/settings`); any other path unchanged. */
+export function canonicalPath(pathname: string): string {
+  return LEGACY_UI_PATHS[trimSlash(pathname)] ?? pathname;
+}
+
+/** Parses a URL pathname (without query) into a route. Old paths open their new screen. */
 export function parseUiPath(pathname: string): UiRoute {
-  const path = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
+  const path = trimSlash(canonicalPath(pathname));
   const s = STATIC[path];
   if (s !== undefined) return s;
   for (const { pattern, screen } of WITH_ID) {
@@ -86,7 +93,7 @@ export function parseDeepLink(url: string): string | null {
   const hash = rest.indexOf("#");
   if (hash >= 0) rest = rest.slice(0, hash);
   const q = rest.indexOf("?");
-  const pathname = `/${q >= 0 ? rest.slice(0, q) : rest}`;
+  const pathname = canonicalPath(`/${q >= 0 ? rest.slice(0, q) : rest}`);
   const query = q >= 0 ? rest.slice(q) : "";
   if (parseUiPath(pathname).screen === "not_found") return null;
   return pathname + query;
@@ -99,6 +106,6 @@ export const NAV: readonly { label: string; path: string; screens: readonly UiRo
   { label: "Sessions", path: UI_PATHS.sessions, screens: ["sessions", "session"] },
   { label: "App logs", path: UI_PATHS.appLogs, screens: ["appLogs", "trace"] },
   { label: "Spend", path: UI_PATHS.spend, screens: ["spend"] },
-  { label: "System", path: UI_PATHS.system, screens: ["system"] },
+  { label: "Settings", path: UI_PATHS.settings, screens: ["settings"] },
   { label: "Review", path: UI_PATHS.review, screens: ["review"] },
 ];

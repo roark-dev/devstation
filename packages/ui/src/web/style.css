@@ -77,3 +77,23 @@ button:disabled { opacity: 0.5; cursor: default; }
 .toast.warning { border-left-color: var(--warn); }
 .toast.error { border-left-color: var(--err); }
 .toast button { margin-left: auto; padding: 0 6px; border: none; }
+/* Settings */
+.setting { display: grid; grid-template-columns: 240px 1fr; gap: 2px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.setting:last-child { border-bottom: none; }
+.setting .name { font-weight: 500; padding-top: 4px; }
+.setting .control { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.setting .help, .setting .field-error { grid-column: 2; margin: 0; font-size: 12px; }
+.setting input[type="number"] { width: 9em; }
+.setting input[type="text"] { width: 22em; }
+.setting input { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
+.setting.changed .name::after { content: " •"; color: var(--accent); }
+.setting.edited input { border-color: var(--accent); }
+.setting.invalid input { border-color: var(--err); }
+.setting .default { color: var(--muted); font-size: 12px; }
+.setting .apply { font-size: 12px; color: var(--muted); }
+.setting .apply.restart { color: var(--warn); }
+.tag.changed-tag { border-color: var(--accent); color: var(--accent); }
+.tag.pending { border-color: var(--warn); color: var(--warn); }
+button.small { padding: 1px 8px; font-size: 12px; }
+.panel.confirm { border-color: var(--err); }
+.panel.pending { border-color: var(--warn); }

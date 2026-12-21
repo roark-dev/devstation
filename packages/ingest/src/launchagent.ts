@@ -71,6 +71,15 @@ ${env.map(([k, v]) => `    <key>${esc(k)}</key>\n    ${str(v)}`).join("\n")}
 `;
 }
 
+/**
+ * True when this process is devstationd started by its LaunchAgent: launchd (pid 1) is the parent
+ * and names the job in `XPC_SERVICE_NAME`. The plist has KeepAlive, so such a process may exit to
+ * restart; any other process must not, since nothing would start it again.
+ */
+export function isLaunchAgentProcess(env: Record<string, string | undefined>, ppid: number): boolean {
+  return env.XPC_SERVICE_NAME === LAUNCH_AGENT_LABEL && ppid === 1;
+}
+
 export interface InstallLaunchAgentOptions extends LaunchAgentOptions {
   /** Runner for `launchctl`. Without one the plist is written but not loaded. */
   launchctl?: Exec;

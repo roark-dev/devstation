@@ -76,6 +76,9 @@ const SAMPLE: Partial<Record<RouteName, { params?: Record<string, string>; body?
   telemetrySearch: { body: { kind: "app", query: "fixture failure" } },
   tokenSpend: { body: { group_by: "model" } },
   indexRebuild: { body: {} },
+  configPreview: { body: { set: { "retention.app_days": 7 } } },
+  configPatch: { body: { set: { "warnings.bucket_gb": 30 } } },
+  daemonRestart: { body: {} },
 };
 
 describe("mock API", () => {

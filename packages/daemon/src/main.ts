@@ -4,6 +4,7 @@
  * ensures the bucket and lifecycle rules and renders the collector config), then starts the jobs.
  */
 import { errorFields } from "@devstation/contracts";
+import { isLaunchAgentProcess } from "@devstation/ingest";
 import { UI_DIST_DIR } from "@devstation/ui";
 import { stateDir } from "./config.ts";
 import { jsonLogger, startDaemon, type RunningDaemon, type StartOptions } from "./daemon.ts";
@@ -12,11 +13,18 @@ import { jsonLogger, startDaemon, type RunningDaemon, type StartOptions } from "
 export async function main(extra: Partial<StartOptions> = {}): Promise<RunningDaemon> {
   const log = extra.log ?? jsonLogger();
   try {
-    const d = await startDaemon({ stateDir: stateDir(), log, uiDir: UI_DIST_DIR, upOnStart: true, ...extra });
-    const shutdown = (sig: string): void => {
+    // Under the LaunchAgent (KeepAlive) a clean exit is a restart; anywhere else the daemon never exits on request.
+    const supervisor = {
+      supervised: isLaunchAgentProcess(process.env, process.ppid),
+      restart: () => {
+        shutdown("restart");
+      },
+    };
+    const d = await startDaemon({ stateDir: stateDir(), log, uiDir: UI_DIST_DIR, upOnStart: true, supervisor, ...extra });
+    function shutdown(sig: string): void {
       log.info("devstationd stopping", { signal: sig });
       void d.stop().then(() => process.exit(0));
-    };
+    }
     process.on("SIGTERM", () => {
       shutdown("SIGTERM");
     });

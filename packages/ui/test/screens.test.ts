@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { UI_PATHS, defaultConfig } from "@devstation/contracts";
+import { SETTING_PATHS, UI_PATHS, defaultConfig, type ConfigView } from "@devstation/contracts";
 import { createApiClient, type ApiClient } from "../src/api.ts";
 import { createMock, EXAMPLE_NOW, type Mock } from "../src/mock/data.ts";
 import { parseUiPath } from "../src/routes.ts";
-import { loadScreen, POLL_MS, runWorktreeAction } from "../src/screens.ts";
-import { redactSecrets, renderBanner, renderScreen, renderToasts } from "../src/views.ts";
+import { EMPTY_DRAFT, draftSet, loadScreen, POLL_MS, runWorktreeAction, saveSettings, type ScreenData } from "../src/screens.ts";
+import { renderBanner, renderScreen, renderToasts } from "../src/views.ts";
 
 const NOW = new Date(EXAMPLE_NOW);
 
@@ -33,7 +33,7 @@ const PAGES = [
   UI_PATHS.appLogs,
   UI_PATHS.trace("98f17c43a2a2efe1080f4be8f7c34381"),
   UI_PATHS.spend,
-  UI_PATHS.system,
+  UI_PATHS.settings,
   UI_PATHS.review,
 ];
 
@@ -147,10 +147,90 @@ describe("layout", () => {
     expect(out).toContain('href="/worktrees/x"');
   });
 
-  it("redacts credentials when showing config", () => {
-    expect(JSON.parse(JSON.stringify({ store: { secret_access_key: "s", bucket: "b" }, postgres: { password: "p" } }, redactSecrets))).toEqual({
-      store: { secret_access_key: "••••", bucket: "b" },
-      postgres: { password: "••••" },
+});
+
+async function settingsData(mock?: Mock): Promise<Extract<ScreenData, { screen: "settings" }>> {
+  const d = await loadScreen(inProcess(mock ?? (await createMock({ now: NOW }))), { screen: "settings" }, NOW);
+  if (d.screen !== "settings") throw new Error("not settings");
+  return d;
+}
+
+describe("Settings screen", () => {
+
+  it("shows a form field per setting with its default, live/restart, and no pinned versions", async () => {
+    const d = await settingsData();
+    const out = renderScreen(d, NOW).value;
+    expect(out).toContain('data-screen-title>Settings</h1>');
+    expect(attr(out, "data-setting")).toEqual([...SETTING_PATHS]);
+    expect(out).not.toContain("Pinned versions");
+    expect(out).not.toContain("data-image");
+    // defaults are shown, nothing is marked changed, credentials never appear
+    expect(out).toContain('data-default="365"');
+    expect(attr(out, "data-changed").every((v) => v === "false")).toBe(true);
+    expect(out).not.toContain(defaultConfig().store.secret_access_key);
+    // the notifications switch is a checkbox, off
+    expect(out).toMatch(/<input[^>]*type="checkbox"[^>]*name="notifications.enabled"(?![^>]*checked)[^>]*>/);
+    // version, state dir, reaper log and audit trail stay
+    expect(out).toContain("State directory");
+    expect(out).toContain("Reaper log");
+    expect(out).toContain("Audit trail");
+  });
+
+  it("marks changed values and offers reset-to-default on them only", async () => {
+    const d = await settingsData();
+    const config: ConfigView = { ...d.config, saved: { ...d.config.saved, retention: { ...d.config.saved.retention, app_days: 30 } } };
+    const out = renderScreen({ ...d, config }, NOW).value;
+    const row = out.slice(out.indexOf('data-setting="retention.app_days"'), out.indexOf('data-setting="retention.tombstone_days"'));
+    expect(row).toContain('data-changed="true"');
+    expect(row).toMatch(/data-action="reset-field" data-field="retention.app_days"(?! disabled)/);
+    expect(out).toMatch(/data-action="reset-field" data-field="retention.agent_days" disabled/);
+  });
+
+  it("form values become a typed patch of only what changed (empty store endpoint = AWS S3)", async () => {
+    const d = await settingsData();
+    expect(draftSet(d.config, { "retention.agent_days": "365", "retention.app_days": " 30 ", "notifications.enabled": true, "store.endpoint": "", "warnings.bucket_gb": "x" })).toEqual({
+      "retention.app_days": 30,
+      "notifications.enabled": true,
+      "store.endpoint": null,
+      "warnings.bucket_gb": "x",
     });
+  });
+
+  it("save: a shorter retention first returns the preview, then saves with confirmation", async () => {
+    const mock = await createMock({ now: NOW });
+    const api = inProcess(mock);
+    const first = await saveSettings(api, { "retention.app_days": 1 }, false);
+    expect(first.kind).toBe("preview");
+    if (first.kind !== "preview") return;
+    const d = await settingsData(mock);
+    const out = renderScreen({ ...d, draft: { ...EMPTY_DRAFT, set: { "retention.app_days": 1 }, preview: first.preview } }, NOW).value;
+    expect(out).toContain("data-retention-preview");
+    expect(out).toContain('data-action="confirm-save"');
+    const saved = await saveSettings(api, { "retention.app_days": 1 }, true);
+    expect(saved.kind).toBe("saved");
+    expect((await settingsData(mock)).config.saved.retention.app_days).toBe(1);
+  });
+
+  it("save: invalid values come back as field errors shown next to their fields", async () => {
+    const mock = await createMock({ now: NOW });
+    const r = await saveSettings(inProcess(mock), { "retention.agent_days": -1 }, false);
+    expect(r.kind).toBe("invalid");
+    if (r.kind !== "invalid") return;
+    expect(Object.keys(r.errors)).toEqual(["retention.agent_days"]);
+    const d = await settingsData(mock);
+    const out = renderScreen({ ...d, draft: { ...EMPTY_DRAFT, errors: r.errors, values: { "retention.agent_days": "-1" } } }, NOW).value;
+    expect(out).toContain('data-field-error="retention.agent_days"');
+    expect(out).toMatch(/name="retention.agent_days"[^>]*value="-1"/);
+  });
+
+  it("a saved port change shows the pending restart, with the button only under the LaunchAgent", async () => {
+    const d = await settingsData();
+    const pending = [{ path: "ports.daemon" as const, from: 4700, to: 4710, apply: "restart" as const }];
+    const unsupervised = renderScreen({ ...d, config: { ...d.config, restart_pending: pending, supervised: false } }, NOW).value;
+    expect(unsupervised).toContain("data-restart-pending");
+    expect(unsupervised).not.toContain('data-action="restart-daemon"');
+    expect(unsupervised).toMatch(/not running under its LaunchAgent/);
+    const supervised = renderScreen({ ...d, config: { ...d.config, restart_pending: pending, supervised: true } }, NOW).value;
+    expect(supervised).toContain('data-action="restart-daemon"');
   });
 });

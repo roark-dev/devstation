@@ -28,6 +28,7 @@ export { shellInit, hookInstalled, rcLine, RC_FILES, type Shell } from "./shell.
 export {
   renderLaunchAgent,
   installLaunchAgent,
+  isLaunchAgentProcess,
   LAUNCH_AGENT_LABEL,
   DAEMON_ENTRY,
   type LaunchAgentOptions,

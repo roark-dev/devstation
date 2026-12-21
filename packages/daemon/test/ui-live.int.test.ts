@@ -62,7 +62,7 @@ async function checkUi(s: Station, st: E2eState): Promise<void> {
     [UI_PATHS.appLogs, `[data-trace="${trace}"]`],
     [UI_PATHS.trace(trace), "[data-span]"],
     [UI_PATHS.spend, '[data-spend="tool"] [data-key="codex"]'],
-    [UI_PATHS.system, '[data-image="collector"]'],
+    [UI_PATHS.settings, '[data-setting="retention.agent_days"]'],
     [UI_PATHS.review, "[data-screen-title]"],
   ];
   for (const [p, selector] of screens) {

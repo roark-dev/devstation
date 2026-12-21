@@ -206,12 +206,15 @@ describe("M4 checks (module API, fixtures in a MemoryStore)", () => {
   });
 });
 
+const resultBytes = (r: unknown): number => Buffer.byteLength(JSON.stringify(r));
+
 describe("MCP server over streamable HTTP (official SDK client)", () => {
   let server: http.Server;
   let client: Client;
   let rp: ReadPath;
   let config: DevstationConfig;
   const CAP = 6_000;
+  const size = async (): Promise<number> => resultBytes(await client.callTool({ name: "telemetry_list", arguments: { kind: "agent" } }));
 
   beforeAll(async () => {
     ({ rp, config } = await setup(CAP));
@@ -255,7 +258,6 @@ describe("MCP server over streamable HTTP (official SDK client)", () => {
   });
 
   it("uses a cap changed live on the running config (Settings), without a new handler", async () => {
-    const size = async (): Promise<number> => Buffer.byteLength(JSON.stringify(await client.callTool({ name: "telemetry_list", arguments: { kind: "agent" } })));
     const full = await size();
     config.mcp.response_cap_bytes = 2_000;
     try {

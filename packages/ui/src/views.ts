@@ -3,6 +3,8 @@
  * (bytes, ports, times) so tests can compare the page against the API without parsing text.
  */
 import type {
+  ConfigPreview,
+  ConfigView,
   Notification,
   Overview,
   RequestListItem,
@@ -13,11 +15,11 @@ import type {
   Warning,
   WorktreeRow,
 } from "@devstation/contracts";
-import { UI_PATHS } from "@devstation/contracts";
+import { SETTING_FIELDS, SETTING_GROUPS, SETTING_PATHS, UI_PATHS, getPath, type SettingPath } from "@devstation/contracts";
 import { formatAge, formatBytes, formatCount, formatDuration, formatTime, formatUsd } from "./format.ts";
 import { html, raw, type Html } from "./html.ts";
 import { NAV, type UiRoute } from "./routes.ts";
-import type { ScreenData } from "./screens.ts";
+import type { ScreenData, SettingsDraft, SystemInfo } from "./screens.ts";
 
 // ---------------------------------------------------------------- layout
 
@@ -226,11 +228,6 @@ function spendTable(title: string, out: TokenSpendOutput, keyLink?: (key: string
   </section>`;
 }
 
-/** JSON.stringify replacer: hides credentials when the config is shown on screen. */
-export function redactSecrets(key: string, value: unknown): unknown {
-  return /secret|password/i.test(key) && typeof value === "string" ? "••••" : value;
-}
-
 function dl(rows: readonly [string, Html | string | number | null][]): Html {
   return html`<dl>${rows.map(([k, v]) => html`<dt>${k}</dt><dd>${v ?? "–"}</dd>`)}</dl>`;
 }
@@ -330,15 +327,108 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
         ${spendTable("By tool", d.byTool)}
         ${spendTable("By model", d.byModel)}
         ${spendTable("By worktree", d.byWorktree, (k) => (k === "(none)" ? null : UI_PATHS.worktree(k)))}`;
-    case "system": {
-      const i = d.info;
-      return html`<h1 data-screen-title>System</h1>
-        <section class="panel">${dl([
-          ["Version", i.version],
-          ["State directory", html`<code>${i.state_dir}</code>`],
-        ])}</section>
-        <section class="panel"><h2>Pinned versions</h2><table><tbody>${Object.entries(i.images).map(([k, v]) => html`<tr data-image="${k}"><th>${k}</th><td><code>${v}</code></td></tr>`)}</tbody></table></section>
-        <section class="panel"><h2>Reaper log</h2><table><thead><tr><th>When</th><th>Mode</th><th>Action</th><th>Worktree</th><th>Reason</th><th>Error</th></tr></thead><tbody>
+    case "settings":
+      return renderSettings(d.info, d.config, d.draft, note);
+    case "review":
+      return html`<h1 data-screen-title>Review</h1><p class="muted">Reserved for the eval station.</p>`;
+    case "not_found":
+      return html`<h1 data-screen-title>Not found</h1><p>No screen at <code>${d.path}</code>. <a href="${UI_PATHS.overview}">Back to the overview</a>.</p>`;
+  }
+}
+
+// ---------------------------------------------------------------- settings
+
+/** A setting's value as shown in the form and its default label. */
+function shown(v: unknown): string {
+  if (v === null) return "";
+  return typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v);
+}
+
+function defaultLabel(path: SettingPath, v: unknown): string {
+  if (v === null) return "AWS S3";
+  if (typeof v === "boolean") return v ? "on" : "off";
+  const unit = SETTING_FIELDS[path].unit;
+  return unit === null ? shown(v) : `${shown(v)} ${unit}`;
+}
+
+function settingRow(path: SettingPath, config: ConfigView, draft: SettingsDraft): Html {
+  const f = SETTING_FIELDS[path];
+  const saved = getPath(config.saved, path);
+  const def = getPath(config.defaults, path);
+  const running = getPath(config.running, path);
+  const changed = JSON.stringify(saved) !== JSON.stringify(def);
+  const entered = draft.values[path];
+  const id = `setting-${path.replace(".", "-")}`;
+  const error = draft.errors[path];
+  const control =
+    f.kind === "boolean"
+      ? html`<label class="switch"><input type="checkbox" id="${id}" name="${path}" data-field="${path}" ${(entered ?? saved) === true ? raw("checked") : ""}> ${(entered ?? saved) === true ? "On" : "Off"}</label>`
+      : html`<input type="${f.kind === "endpoint" || f.kind === "endpoint_or_aws" ? "text" : "number"}" ${f.kind === "endpoint" || f.kind === "endpoint_or_aws" ? "" : raw('step="any"')} id="${id}" name="${path}" data-field="${path}" value="${typeof entered === "string" ? entered : shown(saved)}" ${f.kind === "endpoint_or_aws" ? raw('placeholder="AWS S3"') : ""}>${f.unit === null ? null : html` <span class="unit">${f.unit}</span>`}`;
+  return html`<div class="setting${changed ? " changed" : ""}${error === undefined ? "" : " invalid"}" data-setting="${path}" data-changed="${String(changed)}">
+    <label class="name" for="${id}">${f.label}</label>
+    <div class="control">
+      ${control}
+      <span class="default" data-default="${shown(def)}">default ${defaultLabel(path, def)}</span>
+      ${changed ? html`<span class="tag changed-tag">changed</span>` : null}
+      <button type="button" class="small" data-default-value="${shown(def)}" data-action="reset-field" data-field="${path}" ${changed ? "" : raw("disabled")}>Reset to default</button>
+      <span class="apply ${f.apply}">${f.apply === "live" ? "applies at once" : "needs a restart"}</span>
+      ${f.apply === "restart" && JSON.stringify(running) !== JSON.stringify(saved) ? html`<span class="tag pending" data-running="${shown(running)}">running: ${defaultLabel(path, running)}</span>` : null}
+    </div>
+    <p class="help muted">${f.help}</p>
+    ${error === undefined ? null : html`<p class="field-error err" data-field-error="${path}">${error}</p>`}
+  </div>`;
+}
+
+function retentionPreview(p: ConfigPreview): Html {
+  const r = p.retention;
+  return html`<section class="panel confirm" data-retention-preview>
+    <h2>Shortening retention deletes telemetry</h2>
+    ${r === null
+      ? html`<p>No listing is available.</p>`
+      : html`<p>Listed ${formatTime(r.listed_at)}: <strong data-preview-objects="${r.total.objects}">${formatCount(r.total.objects)} objects</strong>, ${bytes(r.total.bytes, "preview-total")}, are past the new rules. The store's lifecycle scanner or the next daily sweep deletes them.</p>
+        <table><thead><tr><th>Rule</th><th class="num">Days</th><th class="num">Objects</th><th class="num">Size</th></tr></thead><tbody>
+          ${r.rules.map((x) => html`<tr data-preview-rule="${x.path}"><td><code>${x.prefix}</code></td><td class="num">${x.from_days} → ${x.to_days}</td><td class="num">${formatCount(x.objects)}</td><td class="num">${bytes(x.bytes)}</td></tr>`)}
+        </tbody></table>
+        <table><thead><tr><th>Area</th><th class="num">Objects</th><th class="num">Size</th></tr></thead><tbody>
+          ${r.areas.length === 0 ? empty(3, "Nothing is old enough yet.") : null}
+          ${r.areas.map((a) => html`<tr data-preview-area="${a.area}"><td><code>${a.area}</code></td><td class="num">${formatCount(a.objects)}</td><td class="num">${bytes(a.bytes)}</td></tr>`)}
+        </tbody></table>`}
+    <div class="actions">
+      <button type="button" class="danger" data-action="confirm-save">Delete and save</button>
+      <button type="button" data-action="cancel-save">Cancel</button>
+    </div>
+  </section>`;
+}
+
+function restartPanel(config: ConfigView): Html {
+  if (config.restart_pending.length === 0) return html``;
+  return html`<section class="panel pending" data-restart-pending>
+    <h2>Restart needed</h2>
+    <ul>${config.restart_pending.map((c) => html`<li><code>${c.path}</code>: ${defaultLabel(c.path, c.from)} → ${defaultLabel(c.path, c.to)}</li>`)}</ul>
+    ${config.supervised
+      ? html`<button type="button" data-action="restart-daemon">Restart daemon</button> <span class="muted">launchd starts it again; the page reconnects.</span>`
+      : html`<p>This devstationd is not running under its LaunchAgent, so it cannot restart itself. Stop it and start it again the same way; the saved settings apply then.</p>`}
+  </section>`;
+}
+
+function renderSettings(i: SystemInfo, config: ConfigView, draft: SettingsDraft, note: Html | null): Html {
+  return html`<h1 data-screen-title>Settings</h1>
+    ${note}
+    ${restartPanel(config)}
+    ${draft.preview?.needs_confirmation === true ? retentionPreview(draft.preview) : null}
+    <form id="settings-form" data-settings-form>
+      ${SETTING_GROUPS.map(
+        (g) => html`<section class="panel" data-group="${g.id}"><h2>${g.label}</h2><p class="muted">${g.note}</p>
+          ${SETTING_PATHS.filter((p) => SETTING_FIELDS[p].group === g.id).map((p) => settingRow(p, config, draft))}
+        </section>`,
+      )}
+      <div class="actions"><button type="submit" data-action="save-settings">Save</button> <span class="muted">Saved to <code>${config.file}</code> (only values that differ from the defaults).</span></div>
+    </form>
+    <section class="panel">${dl([
+      ["Version", i.version],
+      ["State directory", html`<code>${i.state_dir}</code>`],
+    ])}</section>
+    <section class="panel"><h2>Reaper log</h2><table><thead><tr><th>When</th><th>Mode</th><th>Action</th><th>Worktree</th><th>Reason</th><th>Error</th></tr></thead><tbody>
           ${i.reaper_log.length === 0 ? empty(6, "No reaper runs yet.") : null}
           ${i.reaper_log.map((e) => html`<tr data-reaper-entry><td>${formatTime(e.at)}</td><td>${e.mode}</td><td>${e.action}</td><td>${e.worktree ?? ""}</td><td>${e.reason ?? ""}</td><td>${e.error ?? ""}</td></tr>`)}
         </tbody></table></section>
@@ -346,13 +436,7 @@ export function renderScreen(d: ScreenData, now: Date, notice: string | null = n
           ${i.audit.length === 0 ? empty(5, "No audited calls yet.") : null}
           ${i.audit.map((e) => html`<tr data-audit-entry><td>${formatTime(e.at)}</td><td>${e.actor}</td><td>${e.action}</td><td>${e.target ?? ""}</td><td>${e.ok ? "yes" : html`<span class="err">no</span>`}</td></tr>`)}
         </tbody></table></section>
-        <section class="panel"><h2>Config</h2><pre class="config">${JSON.stringify(i.config, redactSecrets, 2)}</pre></section>`;
-    }
-    case "review":
-      return html`<h1 data-screen-title>Review</h1><p class="muted">Reserved for the eval station.</p>`;
-    case "not_found":
-      return html`<h1 data-screen-title>Not found</h1><p>No screen at <code>${d.path}</code>. <a href="${UI_PATHS.overview}">Back to the overview</a>.</p>`;
-  }
+    <section class="panel"><details><summary>Full config (read-only, credentials redacted)</summary><pre class="config">${JSON.stringify(config.saved, null, 2)}</pre></details></section>`;
 }
 
 export function renderError(message: string): Html {
