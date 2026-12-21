@@ -27,13 +27,13 @@ let browser: Browser;
 let d: RunningDaemon;
 let store: MemoryStore;
 const restart = vi.fn();
+const at = (days: number): string => hourPartition(new Date(Date.now() - days * DAY));
 
 beforeAll(async () => {
   uiDir = fs.mkdtempSync(path.join(os.tmpdir(), "devstation-settings-ui-"));
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "devstation-settings-state-"));
   await buildWeb(uiDir);
   store = new MemoryStore("devstation-telemetry");
-  const at = (days: number): string => hourPartition(new Date(Date.now() - days * DAY));
   await store.put(`agent/claude-code/logs/${at(90)}/a.json.gz`, "x".repeat(4096));
   await store.put(`agent/codex/logs/${at(120)}/b.json.gz`, "x".repeat(1024));
   await store.put(`agent/codex/logs/${at(1)}/c.json.gz`, "x".repeat(10));
