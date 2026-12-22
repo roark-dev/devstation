@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import * as fc from "fast-check";
 import { SETTING_PATHS, UI_PATHS, defaultConfig, type ConfigView } from "@devstation/contracts";
 import { createApiClient, type ApiClient } from "../src/api.ts";
 import { createMock, EXAMPLE_NOW, type Mock } from "../src/mock/data.ts";
 import { parseUiPath } from "../src/routes.ts";
-import { EMPTY_DRAFT, draftSet, loadScreen, POLL_MS, purgeInput, runPurge, runWorktreeAction, saveSettings, type ScreenData } from "../src/screens.ts";
+import { EMPTY_DRAFT, draftSet, loadScreen, POLL_MS, purgeInput, refreshDue, SESSIONS_REFRESH_MS, runPurge, runWorktreeAction, saveSettings, type ScreenData } from "../src/screens.ts";
 import { renderDashboard } from "../src/dashboard.ts";
 import { renderBanner, renderScreen, renderToasts } from "../src/views.ts";
 
@@ -325,6 +326,26 @@ describe("screens on mock data (logic level)", () => {
 describe("refresh budget", () => {
   it("a missed event still shows within 60 s: daemon health interval plus the UI poll", () => {
     expect(defaultConfig().jobs.health_seconds * 1000 + POLL_MS).toBeLessThan(60_000);
+  });
+});
+
+describe("background refresh", () => {
+  const screens = ["overview", "sessions", "appLogs", "spend", "settings", "review", "worktree", "session", "trace", "not_found"] as const;
+
+  it("never reloads a hidden page; reloads the overview every poll and Coding Sessions once its data is a minute old", async () => {
+    await fc.assert(
+      fc.property(fc.constantFrom(...screens), fc.boolean(), fc.nat({ max: 10 * SESSIONS_REFRESH_MS }), (screen, visible, since) => {
+        const due = refreshDue(screen, visible, since);
+        if (!visible) expect(due).toBe(false);
+        else if (screen === "overview") expect(due).toBe(true);
+        else if (screen === "sessions") expect(due).toBe(since >= SESSIONS_REFRESH_MS);
+        else expect(due).toBe(false);
+      }),
+    );
+  });
+
+  it("Coding Sessions is at most one poll late: new telemetry shows within indexer + refresh + poll", () => {
+    expect(defaultConfig().jobs.indexer_seconds * 1000 + SESSIONS_REFRESH_MS + POLL_MS).toBeLessThanOrEqual(105_000);
   });
 });
 

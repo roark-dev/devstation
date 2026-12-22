@@ -84,29 +84,46 @@ export interface InstallLaunchAgentOptions extends LaunchAgentOptions {
   /** Runner for `launchctl`. Without one the plist is written but not loaded. */
   launchctl?: Exec;
   uid?: number;
+  /** Write nothing and run nothing; report what would happen. */
+  dryRun?: boolean;
 }
 
 export interface InstallLaunchAgentResult {
   path: string;
   loaded: boolean;
+  /** False when the plist on disk already matched and the agent was loaded: nothing was reloaded. */
+  changed: boolean;
   /** The launchctl commands that (re)load the agent. */
   commands: string[][];
 }
 
+export function launchAgentPath(home: string): string {
+  return path.join(home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
+}
+
+/**
+ * Writes the plist and (with a runner) reloads the agent. Reloading restarts devstationd, so an
+ * install that finds the same plist already loaded leaves it alone.
+ */
 export async function installLaunchAgent(opts: InstallLaunchAgentOptions): Promise<InstallLaunchAgentResult> {
-  const file = path.join(opts.home, "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, renderLaunchAgent(opts));
+  const file = launchAgentPath(opts.home);
   const domain = `gui/${opts.uid ?? process.getuid?.() ?? 0}`;
   const commands = [
     ["launchctl", "bootout", `${domain}/${LAUNCH_AGENT_LABEL}`],
     ["launchctl", "bootstrap", domain, file],
   ];
-  if (opts.launchctl === undefined) return { path: file, loaded: false, commands };
+  const content = renderLaunchAgent(opts);
+  const same = fs.existsSync(file) && fs.readFileSync(file, "utf8") === content;
+  const loadedNow = same && opts.launchctl !== undefined && (await opts.launchctl("launchctl", ["print", `${domain}/${LAUNCH_AGENT_LABEL}`])).code === 0;
+  if (loadedNow) return { path: file, loaded: true, changed: false, commands: [] };
+  if (opts.dryRun === true) return { path: file, loaded: false, changed: true, commands };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+  if (opts.launchctl === undefined) return { path: file, loaded: false, changed: true, commands };
   for (const [i, [cmd, ...args]] of commands.entries()) {
     const r = await opts.launchctl(cmd ?? "launchctl", args);
     // bootout fails when the agent is not loaded yet; only bootstrap must succeed.
     if (i === 1 && r.code !== 0) throw new Error(`launchctl ${args.join(" ")} failed (${r.code}): ${r.stderr.trim()}`);
   }
-  return { path: file, loaded: true, commands };
+  return { path: file, loaded: true, changed: true, commands };
 }

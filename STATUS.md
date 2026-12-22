@@ -705,7 +705,7 @@ Both fixes are confirmed by the passing lead run above.
 16. **`devstation e2e` runs in its own isolated station** (temp state + HOME, free ports, own Compose project,
     1-s collector batch, 2-s jobs, 5-s indexer settle), never against the user's running station, so it cannot touch
     real data or the canonical ports.
-17. **Spec gap:** DESIGN's CLI list has no command to install the LaunchAgent. `@devstation/ingest`
+17. **Spec gap (closed 2026-12-22 by `devstation install`):** DESIGN's CLI list has no command to install the LaunchAgent. `@devstation/ingest`
     `installLaunchAgent` writes the plist; loading it (`launchctl bootstrap`) is an owner step.
 18. **Notifications off by default** (`notifications.enabled`, Settings; owner request): DESIGN says every
     warning raises a desktop notification. Warnings stay on the overview. See "Settings".
@@ -858,3 +858,36 @@ Daemon-level int tests start an isolated station each (`src/station.ts`): ~10–
 - Cache hit rate panel shows the rate only (no agent label, no read/write token line); the agent dropdown already says which agent.
 - Verified: unit, route property test (days round-trips), Chrome int test (select, URL, Back restores the window). Unchanged: index format, MCP contracts.
 - The "Agent activity in the last N days" subtitle is removed; the selectors say the window, agent and repos.
+
+## `devstation install` and Coding Sessions auto-refresh (2026-12-22)
+
+**Why.** After a reboot the daemon's LaunchAgent started, but the Docker VM (colima) did not, so the collector
+was down and Claude/Codex telemetry was dropped until someone ran `colima start`. Nothing installed the login
+items either: the LaunchAgent was an owner step (spec gap 17).
+
+- `devstation install [--dry-run]` (runs locally, no daemon needed):
+  1. Docker at login: `brew services info colima --json`; when colima is installed but not registered, runs
+     `brew services start colima`. Already registered: nothing. No brew / no colima formula: skipped, with a note
+     to make whatever Docker is in use start at login.
+  2. devstationd at login: writes `~/Library/LaunchAgents/dev.devstation.devstationd.plist` and reloads it
+     (`launchctl bootout` + `bootstrap`). When the plist on disk already matches and `launchctl print` finds the
+     agent loaded, it does nothing (a reload restarts devstationd).
+  `--dry-run` only reads (`brew services info`, no file written, no launchctl). Code: `packages/ingest/src/login.ts`
+  (`colimaLoginState`, `colimaLoginAction`, `ensureColimaAtLogin`), `installLaunchAgent({ dryRun })` and
+  `launchAgentPath` in `launchagent.ts`, the `install` case in `packages/daemon/src/cli.ts`.
+- On this Mac the owner ran `brew services start colima` themselves (2026-12-22, 20:05Z); `brew services info`
+  reports `registered: true`, file `~/Library/LaunchAgents/sh.brew.colima.plist` (`colima start -f`, RunAtLoad).
+  Because colima was already running when it was registered, launchd's `colima start -f` exits at once ("already
+  running") and is restarted every 10 s until the next login, when it owns the VM. Harmless; log lines only.
+- Coding Sessions reloads itself every 60 s (`SESSIONS_REFRESH_MS`) while the page is visible, and at once when
+  the page becomes visible again with data a minute old. The overview's 15 s poll now also pauses while hidden.
+  Policy: `refreshDue(screen, visible, sinceLoadMs)` in `packages/ui/src/screens.ts`. A background reload keeps
+  the page on failure, open disclosures (repo dropdown, sessions list) and the purge form. Measured cost of a
+  warm reload on the live daemon (30-day window: list + insights + storage): 0.15 to 0.19 s.
+- Tests: `ingest/test/login.test.ts` (brew states, fast-check: only `unregistered` runs a command, and only
+  `brew services start colima`), `launchagent.test.ts` (unchanged plist left alone; dry run writes nothing),
+  `daemon/test/daemon.test.ts` (CLI install: dry run, install, rerun is a no-op, failed bootstrap exits 1;
+  all against a temp HOME and a recording runner, never real brew or launchctl), `ui/test/screens.test.ts`
+  (fast-check over screens × visibility × age).
+- Not covered: a doctor check for "Docker starts at login" (`brew services` under a temp HOME reads the temp
+  LaunchAgents dir, so the int test's "doctor passes" would need a stub; left out).

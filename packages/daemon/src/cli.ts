@@ -1,6 +1,7 @@
 /**
  * `devstation` CLI: a thin client of the daemon API (DESIGN.md "CLI"). Every read command
- * takes --json. Four commands run locally by design: `shell-init` prints the shell hook (it runs
+ * takes --json. Five commands run locally by design: `install` sets up the login items (Docker
+ * and devstationd itself), `shell-init` prints the shell hook (it runs
  * at every shell start and must not need the daemon), `agents setup` edits the user's own agent
  * settings under $HOME, `e2e` starts its own isolated station, and `telemetry purge` deletes from
  * the store itself (the daemon's purge route is web-UI-only) and then has the daemon rebuild the index.
@@ -9,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AgentPurgeInputSchema, MANIFEST_FILE, ROUTES, STATE_FILES, UI_PATHS, type DevstationConfig, type RouteName, type StoreClient } from "@devstation/contracts";
-import { agentPurgePlan, agentsSetup, purgeAgent, shellInit } from "@devstation/ingest";
+import { agentPurgePlan, agentsSetup, ensureColimaAtLogin, execFileRunner, installLaunchAgent, purgeAgent, shellInit, type Exec } from "@devstation/ingest";
 import { S3Store } from "@devstation/store";
 import { appendJsonLine, loadConfig, stateDir } from "./config.ts";
 
@@ -27,6 +28,8 @@ export interface CliIo {
   /** The object store for `telemetry purge` (default an S3Store on `config.store`; tests pass a MemoryStore). */
   store?: (config: DevstationConfig) => StoreClient;
   now?: () => Date;
+  /** Runs brew and launchctl for `install` (default: the real commands; tests pass a recorder). */
+  exec?: Exec;
 }
 
 export const EXIT = { ok: 0, failed: 1, usage: 2, notImplemented: 3, daemonDown: 4 } as const;
@@ -59,7 +62,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
 
 export const USAGE = `usage: devstation <command> [--json]
 
-  up | down | status | doctor
+  install [--dry-run] | up | down | status | doctor
   agents setup | shell-init
   repo add [path]
   worktree create <branch> [--repo <name>] [--path <dir>]
@@ -233,6 +236,30 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<number
         const hours = flags.clear === true ? null : Number(typeof flags.hours === "string" ? flags.hours : 24);
         if (id === undefined || (hours !== null && !(hours > 0))) throw new CliError(EXIT.usage, "usage: devstation worktree keep <id> [--hours <n> | --clear]");
         print(await call("worktreeKeep", { id }, { hours }));
+        return EXIT.ok;
+      }
+      case cmd === "install": {
+        // Login items: Docker (colima via brew services) and devstationd (its LaunchAgent). Both are
+        // idempotent; --dry-run only reads. Runs locally: it is how the daemon gets started at all.
+        const home = io.env.HOME ?? os.homedir();
+        const exec = io.exec ?? execFileRunner;
+        const dryRun = flags["dry-run"] === true;
+        const devstationHome = io.env.DEVSTATION_HOME;
+        try {
+          const docker = await ensureColimaAtLogin(exec, dryRun);
+          const agent = await installLaunchAgent({ home, launchctl: exec, dryRun, ...(devstationHome === undefined ? {} : { devstationHome }) });
+          print({
+            dry_run: dryRun,
+            docker_at_login: { action: docker.action, detail: docker.detail, command: docker.command },
+            daemon_at_login: {
+              plist: agent.path,
+              action: agent.changed ? (dryRun ? "would install" : "installed") : "unchanged",
+              commands: agent.commands,
+            },
+          });
+        } catch (err) {
+          throw new CliError(EXIT.failed, err instanceof Error ? err.message : String(err));
+        }
         return EXIT.ok;
       }
       case cmd === "agents setup": {

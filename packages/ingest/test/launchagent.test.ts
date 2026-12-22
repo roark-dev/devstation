@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Exec } from "../src/docker.ts";
-import { LAUNCH_AGENT_LABEL, installLaunchAgent, isLaunchAgentProcess, renderLaunchAgent } from "../src/launchagent.ts";
+import { LAUNCH_AGENT_LABEL, installLaunchAgent, isLaunchAgentProcess, launchAgentPath, renderLaunchAgent } from "../src/launchagent.ts";
 
 let home: string;
 beforeEach(() => {
@@ -81,6 +81,23 @@ describe("installLaunchAgent", () => {
       ["launchctl", "bootout", `gui/501/${LAUNCH_AGENT_LABEL}`],
       ["launchctl", "bootstrap", "gui/501", r.path],
     ]);
+  });
+
+  it("leaves an already-loaded agent with the same plist alone (reloading would restart devstationd)", async () => {
+    await installLaunchAgent({ home });
+    const calls: string[][] = [];
+    const r = await installLaunchAgent({ home, launchctl: recorder(calls), uid: 501 });
+    expect(r).toMatchObject({ loaded: true, changed: false, commands: [] });
+    expect(calls).toEqual([["launchctl", "print", `gui/501/${LAUNCH_AGENT_LABEL}`]]);
+  });
+
+  it("a dry run writes nothing and runs no launchctl command", async () => {
+    const calls: string[][] = [];
+    const r = await installLaunchAgent({ home, launchctl: recorder(calls), uid: 501, dryRun: true });
+    expect(r).toMatchObject({ loaded: false, changed: true });
+    expect(r.commands.map((c) => c[1])).toEqual(["bootout", "bootstrap"]);
+    expect(fs.existsSync(launchAgentPath(home))).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it("reports a failed bootstrap", async () => {

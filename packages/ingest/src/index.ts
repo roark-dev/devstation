@@ -28,6 +28,7 @@ export { shellInit, hookInstalled, rcLine, RC_FILES, type Shell } from "./shell.
 export {
   renderLaunchAgent,
   installLaunchAgent,
+  launchAgentPath,
   isLaunchAgentProcess,
   LAUNCH_AGENT_LABEL,
   DAEMON_ENTRY,
@@ -35,5 +36,6 @@ export {
   type InstallLaunchAgentOptions,
   type InstallLaunchAgentResult,
 } from "./launchagent.ts";
+export { colimaLoginState, colimaLoginAction, ensureColimaAtLogin, COLIMA_LOGIN_COMMAND, type ColimaLogin, type ColimaLoginResult } from "./login.ts";
 export { Compose, execFileRunner, isPortFree, parseComposePs, DEFAULT_COMPOSE_PROJECT_ENV, type Exec, type ExecResult } from "./docker.ts";
 export { otlpLogs, postOtlp, readObjectText, type TestLog } from "./otlp-client.ts";

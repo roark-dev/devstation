@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { ApiErrorSchema, NotImplementedError, OverviewSchema, ROUTES, STATE_FILES, ServerEventSchema, type Logger } from "@devstation/contracts";
+import type { Exec } from "@devstation/ingest";
 import { MemoryStore } from "@devstation/store";
 import { ConfigFileError, loadConfig, stateDir } from "../src/config.ts";
 import { startDaemon, type RunningDaemon } from "../src/daemon.ts";
@@ -211,6 +212,10 @@ function fakeIo(dir: string, home: string, calls: { url: string; body: unknown }
   };
 }
 
+/** No brew on PATH (127), and launchctl bootstrap fails. */
+const failingBootstrap: Exec = (cmd, args) =>
+  Promise.resolve(cmd === "launchctl" && args[0] === "bootstrap" ? { code: 5, stdout: "", stderr: "Bootstrap failed: 5" } : { code: 127, stdout: "", stderr: "" });
+
 describe("cli", () => {
   it("parses words and flags", () => {
     expect(parseArgs(["worktree", "create", "feat/x", "--repo", "acme", "--json"])).toEqual({
@@ -226,6 +231,50 @@ describe("cli", () => {
     expect(await runCli(["shell-init", "bash"], io)).toBe(0);
     expect(io.outs.join("")).toContain("PROMPT_COMMAND");
     expect(await runCli(["shell-init", "fish"], io)).toBe(2);
+  });
+
+  it("install registers colima and the LaunchAgent under $HOME (a temp dir); a rerun changes nothing; --dry-run only reads", async () => {
+    const home = tmp();
+    const calls: string[][] = [];
+    let registered = false;
+    let loaded = false;
+    const exec: Exec = (cmd, args) => {
+      calls.push([cmd, ...args]);
+      const ok = { code: 0, stdout: "", stderr: "" };
+      if (cmd === "brew" && args[1] === "info") return Promise.resolve({ ...ok, stdout: JSON.stringify([{ name: "colima", registered }]) });
+      if (cmd === "brew" && args[1] === "start") registered = true;
+      if (cmd === "launchctl" && args[0] === "bootstrap") loaded = true;
+      if (cmd === "launchctl" && args[0] === "print") return Promise.resolve({ ...ok, code: loaded ? 0 : 113 });
+      return Promise.resolve(ok);
+    };
+    const io = { ...fakeIo(tmp(), home), exec };
+
+    expect(await runCli(["install", "--dry-run", "--json"], io)).toBe(0);
+    expect(fs.readdirSync(home)).toEqual([]);
+    expect(calls).toEqual([["brew", "services", "info", "colima", "--json"]]);
+    expect(JSON.parse(io.outs.at(-1) ?? "")).toMatchObject({ dry_run: true, docker_at_login: { action: "registering" }, daemon_at_login: { action: "would install" } });
+
+    calls.length = 0;
+    expect(await runCli(["install", "--json"], io)).toBe(0);
+    const uid = process.getuid?.() ?? 0;
+    expect(calls.slice(1)).toEqual([
+      ["brew", "services", "start", "colima"],
+      ["launchctl", "bootout", `gui/${uid}/dev.devstation.devstationd`],
+      ["launchctl", "bootstrap", `gui/${uid}`, path.join(home, "Library", "LaunchAgents", "dev.devstation.devstationd.plist")],
+    ]);
+    expect(fs.existsSync(path.join(home, "Library", "LaunchAgents", "dev.devstation.devstationd.plist"))).toBe(true);
+    expect(JSON.parse(io.outs.at(-1) ?? "")).toMatchObject({ docker_at_login: { action: "registering" }, daemon_at_login: { action: "installed" } });
+
+    calls.length = 0;
+    expect(await runCli(["install", "--json"], io)).toBe(0);
+    expect(calls.map((c) => `${c[0]} ${c[1]}`)).toEqual(["brew services", "launchctl print"]);
+    expect(JSON.parse(io.outs.at(-1) ?? "")).toMatchObject({ docker_at_login: { action: "registered" }, daemon_at_login: { action: "unchanged", commands: [] } });
+  });
+
+  it("install fails (exit 1) when launchctl bootstrap fails", async () => {
+    const io = { ...fakeIo(tmp(), tmp()), exec: failingBootstrap };
+    expect(await runCli(["install"], io)).toBe(1);
+    expect(io.errs.join("")).toContain("Bootstrap failed");
   });
 
   it("agents setup writes only under $HOME (a temp dir here); --dry-run writes nothing", async () => {

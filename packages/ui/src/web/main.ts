@@ -1,7 +1,8 @@
 /**
  * Browser entry: client-side routing over the stable UI paths, screen loading through the
  * contract routes, and live updates from /api/events (health, notifications, refreshes).
- * The overview is also polled (POLL_MS, 15 s) so a missed event still shows within a minute.
+ * The overview is also polled (POLL_MS, 15 s) so a missed event still shows within a minute, and
+ * Coding Sessions reloads itself every SESSIONS_REFRESH_MS; neither runs while the page is hidden.
  */
 import { AgentToolSchema, EVENTS_PATH, SETTING_PATHS, TOKEN_META, type Notification, type ServerEvent, type ServiceCheck } from "@devstation/contracts";
 import { createApiClient } from "../api.ts";
@@ -14,6 +15,7 @@ import {
   loadScreen,
   POLL_MS,
   purgeInput,
+  refreshDue,
   restartDaemon,
   runPurge,
   runWorktreeAction,
@@ -77,6 +79,7 @@ function scrollToHash(): void {
  * `quiet`: a background refresh (keeps the page on failure, no scrolling). `inPlace`: repaint over
  * the current page instead of a loading placeholder, keeping open disclosures (filter changes).
  */
+let loadedAt = 0;
 async function load(quiet: boolean, inPlace = quiet): Promise<void> {
   const seq = ++loadSeq;
   if (!inPlace) mainEl.innerHTML = '<p class="muted">Loading…</p>';
@@ -86,6 +89,7 @@ async function load(quiet: boolean, inPlace = quiet): Promise<void> {
     // A refresh or filter change keeps the purge form and a preview awaiting confirmation.
     const d = inPlace && loaded.screen === "sessions" && data?.screen === "sessions" ? { ...loaded, purge: data.purge } : loaded;
     data = d;
+    loadedAt = Date.now();
     if (d.screen === "overview") checks = d.overview.pipeline.checks;
     paintMain();
     paintChrome();
@@ -183,8 +187,11 @@ function connect(): void {
   });
 }
 
+const visible = (): boolean => document.visibilityState !== "hidden";
+
 async function poll(): Promise<void> {
-  if (route.screen === "overview") {
+  if (!visible()) return;
+  if (refreshDue(route.screen, true, Date.now() - loadedAt)) {
     await load(true);
     return;
   }
@@ -413,6 +420,9 @@ window.addEventListener("popstate", () => {
   onLocation();
 });
 setInterval(() => void poll(), POLL_MS);
+document.addEventListener("visibilitychange", () => {
+  if (data !== null && refreshDue(route.screen, visible(), Date.now() - loadedAt)) void load(true);
+});
 paintChrome();
 connect();
 void load(false);

@@ -56,6 +56,23 @@ export const WINDOWS = { sessionsDays: 7, appLogsDays: 1, spendDays: 30 } as con
  */
 export const POLL_MS = 15_000;
 
+/**
+ * Coding Sessions reloads itself this often while the page is visible. The indexer picks up new
+ * telemetry every 30 s (`jobs.indexer_seconds`); a warm reload costs the daemon about 0.2 s.
+ */
+export const SESSIONS_REFRESH_MS = 60_000;
+
+/**
+ * Whether a background poll reloads the current screen. Nothing reloads while the page is hidden
+ * (a minimised window, a background tab); returning to it reloads a stale page at once.
+ */
+export function refreshDue(screen: UiRoute["screen"], visible: boolean, sinceLoadMs: number): boolean {
+  if (!visible) return false;
+  if (screen === "overview") return true;
+  if (screen === "sessions") return sinceLoadMs >= SESSIONS_REFRESH_MS;
+  return false;
+}
+
 function daysBefore(now: Date, days: number): string {
   return new Date(now.getTime() - days * DAY_MS).toISOString();
 }
